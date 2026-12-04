@@ -37,3 +37,28 @@ insert(test,"    const auto run = [&](const char* name, unsigned argc) {",
     assert(gta_invoke("kernel32.dll!lstrcpya",{0x11fff,0x11000})==0);
     assert(gta_invoke("kernel32.dll!getsystemdefaultlcid",{})==0x409);
 ''')
+
+# Streaming/window extension. Every replacement is anchored and idempotent.
+def replace_once(path, before, after):
+    s=path.read_text()
+    if after in s: return
+    if s.count(before)!=1: raise RuntimeError(f"unexpected upstream anchor: {path}: {before}")
+    path.write_text(s.replace(before,after))
+cpp=guest/"hle_win32.cpp"
+header=guest/"hle.hpp"
+replace_once(header,"        bool event=false,manual=false,signaled=false;", "        bool event=false,manual=false,signaled=false;\n        bool semaphore=false;u32 sem_count=0,sem_limit=0;")
+replace_once(cpp,"if(obj&&obj->event!=event)", "if(obj&&(obj->semaphore||obj->event!=event))")
+replace_once(cpp,"if(it==rt().sync_handles.end()||it->second->event)return file_fail(c,b,6,1);", "if(it==rt().sync_handles.end()||it->second->event||it->second->semaphore)return file_fail(c,b,6,1);")
+replace_once(cpp,"void wait_objects(X86Context& c,std::uint8_t* b,bool multiple){\n    const unsigned argc=multiple?4:2;", "void wait_objects(X86Context& c,std::uint8_t* b,bool multiple,unsigned override_argc=0){\n    const unsigned argc=override_argc?override_argc:(multiple?4:2);")
+replace_once(cpp,"const auto timeout=arg(c,b,argc-1);", "const auto timeout=arg(c,b,multiple?3:1);")
+replace_once(cpp,"return o->event?o->signaled:!o->depth||o->owner==tid;", "return o->semaphore?o->sem_count!=0:(o->event?o->signaled:!o->depth||o->owner==tid);")
+replace_once(cpp,"if(o->event){if(!o->manual)o->signaled=false;}else{o->owner=tid;++o->depth;}", "if(o->semaphore){--o->sem_count;}else if(o->event){if(!o->manual)o->signaled=false;}else{o->owner=tid;++o->depth;}")
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_streaming.inc").read_text())
+addition=(root/"runtime/gtasa_streaming.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/streaming_contract.inc").read_text())
+# The explicit positive/negative tests above exercise these handlers, not the generic zero-argument fixture.
+insert(test,"        ctx.esp = 64;",'''        const auto gta_key=lower(name);
+        if(gta_key=="kernel32.dll!createsemaphorea"||\n           gta_key=="kernel32.dll!releasesemaphore"||\n           gta_key=="kernel32.dll!waitforsingleobjectex"||\n           gta_key=="kernel32.dll!getthreadpriority"||\n           gta_key=="kernel32.dll!getlogicaldrivestringsa"||\n           gta_key=="user32.dll!getwindowrect"||\n           gta_key=="user32.dll!setwindowtexta"||\n           gta_key=="user32.dll!getkeystate"||\n           gta_key=="user32.dll!registerclassa"||\n           gta_key=="user32.dll!sendmessagea")return;
+''')
