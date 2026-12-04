@@ -1,0 +1,8 @@
+CARS_IMPORT("kernel32.dll", TerminateThread, 2, stdcall, TerminateThread)
+CARS_IMPORT("kernel32.dll", SetConsoleCtrlHandler, 2, stdcall, SetConsoleCtrlHandler)
+CARS_IMPORT("user32.dll", DialogBoxParamA, 5, stdcall, DialogBoxParamA)
+CARS_IMPORT("user32.dll", EndDialog, 2, stdcall, EndDialog)
+CARS_IMPORT("user32.dll", GetDlgItem, 2, stdcall, GetDlgItem)
+CARS_IMPORT("gdi32.dll", DeleteObject, 1, stdcall, DeleteObject)
+CARS_IMPORT("ole32.dll", CoCreateInstance, 5, stdcall, CoCreateInstance)
+CARS_IMPORT("ddraw.dll", DirectDrawCreateEx, 4, stdcall, DirectDrawCreateEx)
