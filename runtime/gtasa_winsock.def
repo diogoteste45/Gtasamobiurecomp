@@ -1,20 +1,40 @@
 CARS_IMPORT("ws2_32.dll", closesocket, 1, stdcall, gta_closesocket)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#3", 1, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", connect, 3, stdcall, gta_connect)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#4", 3, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", htons, 1, stdcall, gta_htons)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#9", 1, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", inet_addr, 1, stdcall, gta_inet_addr)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#11", 1, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", recv, 4, stdcall, gta_recv)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#16", 4, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", send, 4, stdcall, gta_send)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#19", 4, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", socket, 3, stdcall, gta_socket)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#23", 3, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", WSAGetLastError, 0, stdcall, WSAGetLastError)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#111", 0, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", WSAStartup, 2, stdcall, WSAStartup)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#115", 2, stdcall)
+#endif
 CARS_IMPORT("ws2_32.dll", WSACleanup, 0, stdcall, WSACleanup)
+#ifdef CARS_GRAPHICS
 CARS_GRAPHICS("ws2_32.dll", "#116", 0, stdcall)
+#endif
