@@ -1,0 +1,85 @@
+name: GTA ARM64 synthetic runtime APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/android-runtime.yml'
+      - 'runtime/**'
+      - 'scripts/apply-runtime.py'
+      - 'scripts/build-vorbis-android.sh'
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: SDK and pinned runtime
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;28.2.13676358'
+          git submodule update --init upstream
+          python3 scripts/apply-runtime.py
+      - name: Recompile original synthetic PE32 triangle
+        run: |
+          mkdir -p smoke/payload/assets smoke/payload/lib/arm64-v8a
+          python3 upstream/tests/poc/make_pe.py --triangle --frames 90 smoke/payload/assets/triangulo.exe
+          rm -f smoke/payload/assets/triangulo.exe.text.bin
+          cmake -S upstream -B build -DCARS_FETCH_DEPS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target carsrecomp --parallel 2
+          build/carsrecomp --emit smoke/payload/assets/triangulo.exe upstream/configs/example.toml smoke/report.json smoke/gen
+          test "$(wc -l < smoke/gen/instrucoes_nao_suportadas.txt)" -eq 1
+      - name: Verify translated x86 program and software renderer on Linux
+        run: |
+          cmake -S upstream/android/native/software -B smoke/host -DCMAKE_BUILD_TYPE=Release -DCARS_GENERATED_DIR="$PWD/smoke/gen"
+          cmake --build smoke/host --parallel 2
+          smoke/host/cars_software smoke/payload/assets/triangulo.exe
+      - name: Build native Ogg/Vorbis libraries and ARM64 runtime
+        run: |
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          bash scripts/build-vorbis-android.sh "$ndk" "$PWD/smoke/vorbis"
+          cmake -S upstream/android/native/software -B smoke/native -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \
+            -DCARS_GENERATED_DIR="$PWD/smoke/gen" -DCARS_GTA_VORBIS_ROOT="$PWD/smoke/vorbis"
+          cmake --build smoke/native --parallel 2
+          cp smoke/native/libcars_software.so smoke/payload/lib/arm64-v8a/
+          cp -r smoke/vorbis/licenses smoke/payload/assets/xiph-licenses
+          readelf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$readelf" -h smoke/native/libcars_software.so | grep -E 'Machine:.*AArch64'
+          "$readelf" -d smoke/native/libcars_software.so > smoke/dependencies.txt
+          "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded smoke/payload/lib/arm64-v8a/libcars_software.so
+      - name: Package and sign distinct diagnostic APK
+        run: |
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          jarpath="$ANDROID_HOME/platforms/android-35/android.jar"
+          mkdir -p smoke/classes
+          cp -r upstream/android/app/src smoke/src
+          sed -i 's/CarsRecomp · preparando/GTA Runtime Test · preparando/' smoke/src/org/contatg/carsrecomp/MainActivity.java
+          sed 's/org.contatg.carsrecomp.cpu/org.contatg.gtasa.runtimeprobe/; s/Cars Android CPU/GTA Runtime Test/' upstream/android/app/AndroidManifest.cpu.xml > smoke/manifest.xml
+          javac --release 8 -classpath "$jarpath" -d smoke/classes $(find smoke/src -name '*.java')
+          jar cf smoke/classes.jar -C smoke/classes .
+          "$bt/d8" --min-api 29 --lib "$jarpath" --output smoke/payload smoke/classes.jar
+          "$bt/aapt2" link -I "$jarpath" --manifest smoke/manifest.xml -A smoke/payload/assets -o smoke/unsigned.apk
+          (cd smoke/payload && zip -q -r ../unsigned.apk classes.dex lib)
+          "$bt/zipalign" -P 16 -f 4 smoke/unsigned.apk smoke/aligned.apk
+          keytool -genkeypair -keystore smoke/debug.jks -storepass android -keypass android -alias androiddebugkey -dname 'CN=GTA Runtime Diagnostic' -keyalg RSA -keysize 2048 -validity 10000
+          "$bt/apksigner" sign --ks smoke/debug.jks --ks-pass pass:android --key-pass pass:android --out smoke/GTA-Runtime-Test-ARM64.apk smoke/aligned.apk
+          "$bt/apksigner" verify --verbose smoke/GTA-Runtime-Test-ARM64.apk
+          unzip -t smoke/GTA-Runtime-Test-ARM64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GTA-Runtime-Test-ARM64
+          path: |
+            smoke/GTA-Runtime-Test-ARM64.apk
+            smoke/report.json
+            smoke/dependencies.txt
+            smoke/gen/instrucoes_nao_suportadas.txt
+          if-no-files-found: error
