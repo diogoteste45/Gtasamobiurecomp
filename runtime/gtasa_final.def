@@ -6,3 +6,7 @@ CARS_IMPORT("user32.dll", GetDlgItem, 2, stdcall, GetDlgItem)
 CARS_IMPORT("gdi32.dll", DeleteObject, 1, stdcall, DeleteObject)
 CARS_IMPORT("ole32.dll", CoCreateInstance, 5, stdcall, CoCreateInstance)
 CARS_IMPORT("ddraw.dll", DirectDrawCreateEx, 4, stdcall, DirectDrawCreateEx)
+CARS_IMPORT("eax.dll", EAXDirectSoundCreate8, 3, stdcall, gta_eax_ordinal6)
+#ifdef CARS_GRAPHICS
+CARS_GRAPHICS("eax.dll", "#6", 3, stdcall)
+#endif
