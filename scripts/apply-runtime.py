@@ -226,3 +226,35 @@ insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if
            gta_key=="ole32.dll!coinitialize"||
            gta_key=="ole32.dll!couninitialize")return;
 ''')
+
+# Native Vorbisfile bridge, enabled only when the matching host/NDK library is linked.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    std::map<u32,std::shared_ptr<void>> gta_vorbis;
+''')
+insert(cpp,"#include <optional>",'''#if defined(CARS_GTA_VORBIS)
+#include <vorbis/vorbisfile.h>
+#include <exception>
+#endif
+''')
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_vorbis.inc").read_text())
+addition=(root/"runtime/gtasa_vorbis.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/vorbis_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key.rfind("vorbisfile.dll!",0)==0)return;
+''')
+# Optional NDK integration: point at an ABI-matched installation of Xiph libraries.
+for relative,target in [("android/native/CMakeLists.txt","cars_android"),("android/native/software/CMakeLists.txt","cars_software")]:
+    cmake=root/"upstream"/relative
+    marker="cars_enable_softfloat("+target+")"
+    addition=marker+"""
+if(CARS_GTA_VORBIS_ROOT)
+    find_path(GTA_VORBIS_INCLUDE vorbis/vorbisfile.h PATHS "${CARS_GTA_VORBIS_ROOT}/include" NO_DEFAULT_PATH REQUIRED)
+    foreach(lib vorbisfile vorbis ogg)
+        find_library(GTA_${lib}_LIB NAMES ${lib} PATHS "${CARS_GTA_VORBIS_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
+        target_link_libraries(TARGET_NAME PRIVATE "${GTA_${lib}_LIB}")
+    endforeach()
+    target_include_directories(TARGET_NAME PRIVATE "${GTA_VORBIS_INCLUDE}")
+    target_compile_definitions(TARGET_NAME PRIVATE CARS_GTA_VORBIS=1)
+endif()
+""".replace("TARGET_NAME",target)
+    replace_once(cmake,marker,addition)
