@@ -183,3 +183,31 @@ insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if
            gta_key=="user32.dll!settimer"||
            gta_key=="user32.dll!killtimer")return;
 ''')
+
+# Winsock PE32 ABI, including ordinal imports. Real host IPv4 sockets with
+# bounded blocking operations; guest never receives native descriptors.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    u32 gta_wsa_refs=0,gta_next_socket=0x75000000u;
+    std::map<u32,std::shared_ptr<int>> gta_sockets;
+    std::map<u32,u32> gta_wsa_errors;
+''')
+network_includes="#include <sys/socket.h>\n#include <netinet/in.h>\n#include <arpa/inet.h>\n#include <poll.h>\n"
+insert(cpp,"#include <deque>",network_includes) if False else None
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_winsock.inc").read_text())
+insert(header,"#include <deque>",network_includes)
+addition=(root/"runtime/gtasa_winsock.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(cpp,'    t["dsound.dll!#11"] = &DirectSoundCreate8;','''    t["ws2_32.dll!#3"]=t.at("ws2_32.dll!closesocket");
+    t["ws2_32.dll!#4"]=t.at("ws2_32.dll!connect");
+    t["ws2_32.dll!#9"]=t.at("ws2_32.dll!htons");
+    t["ws2_32.dll!#11"]=t.at("ws2_32.dll!inet_addr");
+    t["ws2_32.dll!#16"]=t.at("ws2_32.dll!recv");
+    t["ws2_32.dll!#19"]=t.at("ws2_32.dll!send");
+    t["ws2_32.dll!#23"]=t.at("ws2_32.dll!socket");
+    t["ws2_32.dll!#111"]=t.at("ws2_32.dll!wsagetlasterror");
+    t["ws2_32.dll!#115"]=t.at("ws2_32.dll!wsastartup");
+    t["ws2_32.dll!#116"]=t.at("ws2_32.dll!wsacleanup");
+''')
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/winsock_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key.rfind("ws2_32.dll!",0)==0)return;
+''')
