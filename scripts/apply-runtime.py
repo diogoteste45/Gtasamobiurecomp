@@ -59,6 +59,6 @@ s=defs.read_text()
 if addition not in s: defs.write_text(s+"\n"+addition)
 insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/streaming_contract.inc").read_text())
 # The explicit positive/negative tests above exercise these handlers, not the generic zero-argument fixture.
-insert(test,"        ctx.esp = 64;",'''        const auto gta_key=lower(name);
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        const auto gta_key=lower(name);
         if(gta_key=="kernel32.dll!createsemaphorea"||\n           gta_key=="kernel32.dll!releasesemaphore"||\n           gta_key=="kernel32.dll!waitforsingleobjectex"||\n           gta_key=="kernel32.dll!getthreadpriority"||\n           gta_key=="kernel32.dll!getlogicaldrivestringsa"||\n           gta_key=="user32.dll!getwindowrect"||\n           gta_key=="user32.dll!setwindowtexta"||\n           gta_key=="user32.dll!getkeystate"||\n           gta_key=="user32.dll!registerclassa"||\n           gta_key=="user32.dll!sendmessagea")return;
 ''')
