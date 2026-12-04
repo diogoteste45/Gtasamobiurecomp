@@ -62,3 +62,35 @@ insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/
 insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        const auto gta_key=lower(name);
         if(gta_key=="kernel32.dll!createsemaphorea"||\n           gta_key=="kernel32.dll!releasesemaphore"||\n           gta_key=="kernel32.dll!waitforsingleobjectex"||\n           gta_key=="kernel32.dll!getthreadpriority"||\n           gta_key=="kernel32.dll!getlogicaldrivestringsa"||\n           gta_key=="user32.dll!getwindowrect"||\n           gta_key=="user32.dll!setwindowtexta"||\n           gta_key=="user32.dll!getkeystate"||\n           gta_key=="user32.dll!registerclassa"||\n           gta_key=="user32.dll!sendmessagea")return;
 ''')
+
+# Configuration, storage, window metadata and multimedia timing.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    std::unordered_set<u32> gta_local_blocks;
+    u32 gta_error_mode=0;
+    std::map<u32,u32> gta_timer_periods;
+    struct GtaWindowInfo {std::string class_name;u32 style,exstyle,instance,userdata;};
+    std::unordered_map<u32,GtaWindowInfo> gta_window_info;
+''')
+insert(cpp,"    rt().window_visible[g]=(style&0x10000000u)!=0;",'''    rt().gta_window_info[g]={key,style,arg(c,b,0),arg(c,b,10),0};
+''')
+insert(cpp,"        rt().window_titles.erase(g);rt().window_procs.erase(g);",'''        rt().gta_window_info.erase(g);
+''')
+insert(cpp,"    rt().window->destroy(it->second);rt().hwnds.erase(it);",'''    rt().gta_window_info.erase(hwnd);
+''')
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_platform.inc").read_text())
+addition=(root/"runtime/gtasa_platform.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/platform_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key=="kernel32.dll!localalloc"||
+           gta_key=="kernel32.dll!localfree"||
+           gta_key=="kernel32.dll!getdiskfreespacea"||
+           gta_key=="kernel32.dll!seterrormode"||
+           gta_key=="advapi32.dll!regcreatekeyexa"||
+           gta_key=="user32.dll!adjustwindowrect"||
+           gta_key=="user32.dll!getwindowlonga"||
+           gta_key=="user32.dll!setwindowlonga"||
+           gta_key=="user32.dll!findwindowa"||
+           gta_key=="winmm.dll!timegetdevcaps"||
+           gta_key=="winmm.dll!timebeginperiod"||
+           gta_key=="winmm.dll!timeendperiod")return;
+''')
