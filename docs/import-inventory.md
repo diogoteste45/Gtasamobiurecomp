@@ -1,0 +1,2 @@
+# Import inventory
+218 imports: 214 normal, 4 delay. Baseline: 144 declared, 74 absent. Four new handlers: lstrlenA, lstrcpyA, lstrcatA, GetSystemDefaultLCID. String handling uses existing bounded guest-memory reader, not host pointers. System locale matches the base en-US profile. 70 absent after overlay registration; no gameplay validation. Priority: streaming and semaphore synchronization, windows/messages, then Vorbis, EAX, Winsock, COM and DirectDraw. Verify delay-load support separately. No game code copied or executed.
