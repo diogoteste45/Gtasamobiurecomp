@@ -119,3 +119,67 @@ insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if
            gta_key=="user32.dll!setfocus"||
            gta_key=="user32.dll!setforegroundwindow")return;
 ''')
+
+# Desktop timer queue, cursor confinement, window placement and locale.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    std::unordered_map<u32,u32> gta_window_menus;
+    std::optional<std::array<std::int32_t,4>> gta_clip;
+    std::unordered_set<u32> gta_cursors;
+    u32 gta_cursor=0,gta_next_timer=1;
+    struct GtaTimer {u32 tid,callback,interval;std::chrono::steady_clock::time_point due;};
+    std::map<std::pair<u32,u32>,GtaTimer> gta_timers;
+''')
+insert(header,"#include <deque>","#include <optional>\n")
+insert(cpp,"    rt().window_visible[g]=(style&0x10000000u)!=0;",'''    rt().gta_window_menus[g]=arg(c,b,9);
+''')
+insert(cpp,"        rt().window_titles.erase(g);rt().window_procs.erase(g);",'''        rt().gta_window_menus.erase(g);
+        for(auto i=rt().gta_timers.begin();i!=rt().gta_timers.end();)if(i->first.first==g)i=rt().gta_timers.erase(i);else ++i;
+''')
+insert(cpp,"    rt().window->destroy(it->second);rt().hwnds.erase(it);",'''    rt().gta_window_menus.erase(hwnd);
+    for(auto i=rt().gta_timers.begin();i!=rt().gta_timers.end();)if(i->first.first==hwnd)i=rt().gta_timers.erase(i);else ++i;
+''')
+replace_once(cpp,'''    ret(c,b,1,2);
+}
+void GetKeyboardState''','''    if(rt().gta_clip){const auto& r=*rt().gta_clip;
+        rt().cursor_pos={static_cast<u32>(std::clamp(static_cast<std::int32_t>(rt().cursor_pos[0]),r[0],r[2]-1)),
+            static_cast<u32>(std::clamp(static_cast<std::int32_t>(rt().cursor_pos[1]),r[1],r[3]-1))};}
+    ret(c,b,1,2);
+}
+void GetKeyboardState''')
+insert(cpp,"    if(!rt().quit_pending)return ret(c,b,0,5);",'''    if(!rt().quit_pending){
+        const auto now=std::chrono::steady_clock::now();
+        const auto minmsg=arg(c,b,2),maxmsg=arg(c,b,3),tid=sync_tid(c,b);
+        if((!minmsg&&!maxmsg)||(minmsg<=0x113&&maxmsg>=0x113)){
+            for(auto& [key,timer]:rt().gta_timers){
+                const auto [h,id]=key;
+                if(timer.tid!=tid||timer.due>now||(hwnd==0xffffffffu&&h)||(hwnd&&hwnd!=0xffffffffu&&hwnd!=h))continue;
+                std::memset(b+out,0,28);cars_store32(b,out,h);cars_store32(b,out+4,0x113);
+                cars_store32(b,out+8,id);cars_store32(b,out+12,timer.callback);
+                cars_store32(b,out+16,static_cast<u32>(std::chrono::duration_cast<std::chrono::milliseconds>(now-rt().boot_time).count()));
+                if(flags&1)timer.due=now+std::chrono::milliseconds(timer.interval);
+                return ret(c,b,1,5);
+            }
+        }
+    }
+''')
+insert(cpp,"    if(!hwnd||msg==0x12)return ret(c,b,0,1);",'''    if(msg==0x113&&cars_load32(b,p+12)){
+        if(!rt().guest_callback)throw std::runtime_error("WM_TIMER requires guest callback backend");
+        const std::array<u32,4> args{hwnd,msg,cars_load32(b,p+8),cars_load32(b,p+16)};
+        rt().guest_callback(c,cars_load32(b,p+12),args);return ret(c,b,0,1);
+    }
+''')
+replace_once(cpp,"case 1:case 2:case 0x82:case 3:case 5:case 0x18:", "case 1:case 2:case 0x82:case 3:case 5:case 0x18:case 0x113:")
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_desktop.inc").read_text())
+addition=(root/"runtime/gtasa_desktop.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/desktop_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key=="kernel32.dll!lstrcmpia"||
+           gta_key=="user32.dll!getmenu"||
+           gta_key=="user32.dll!getwindowplacement"||
+           gta_key=="user32.dll!clipcursor"||
+           gta_key=="user32.dll!loadcursora"||
+           gta_key=="user32.dll!setcursor"||
+           gta_key=="user32.dll!getkeyboardlayout"||
+           gta_key=="user32.dll!settimer"||
+           gta_key=="user32.dll!killtimer")return;
+''')
