@@ -92,7 +92,9 @@ void DirectDrawCreateEx(X86Context& c,std::uint8_t* b){
     std::cerr<<"[GTA] DirectDrawCreateEx: DirectDraw backend unavailable\n";
     ret(c,b,0x80004001u,4);
 }
-void gta_eax_ordinal6(X86Context&,std::uint8_t*){
-    // Do not guess a stack size, calling convention or a proprietary DLL export.
-    throw std::runtime_error("eax.dll ordinal 6: verified export ABI and EAX backend required");
+void gta_eax_ordinal6(X86Context& c,std::uint8_t* b){
+    // EAXDirectSoundCreate8 is stdcall with the same three arguments as DirectSoundCreate8.
+    // Native PCM fallback only: no EAX environmental effects advertised.
+    if(rt().trace)std::cerr<<"[EAX] DirectSound8 PCM fallback; environmental effects unavailable\n";
+    DirectSoundCreate8(c,b);
 }
