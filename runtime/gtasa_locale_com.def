@@ -1,0 +1,5 @@
+CARS_IMPORT("kernel32.dll", GetDateFormatA, 6, stdcall, GetDateFormatA)
+CARS_IMPORT("kernel32.dll", GetTimeFormatA, 6, stdcall, GetTimeFormatA)
+CARS_IMPORT("ole32.dll", CoInitialize, 1, stdcall, CoInitialize)
+CARS_IMPORT("ole32.dll", CoUninitialize, 0, stdcall, CoUninitialize)
+CARS_IMPORT("kernel32.dll", FatalAppExitA, 2, stdcall, FatalAppExitA)
