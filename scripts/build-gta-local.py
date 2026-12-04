@@ -163,10 +163,14 @@ def main():
     except (OSError, ValueError) as e:
         p.error(str(e))
     print(json.dumps({"exe": str(exe), "pe": report, "missing_game_data": missing}, indent=2), flush=True)
-    if missing or not report["eligible_for_initial_analysis"]:
-        p.exit(3, "Game data or original executable not ready; see report above.\n")
     if a.preflight_only:
+        if missing:
+            p.exit(3, "Game data missing; see report above.\n")
+        if not report["eligible_for_static_aot"]:
+            print("Layout inspection completed. Static AOT remains blocked pending a verified mutable-code strategy.", file=sys.stderr)
         return
+    if missing or not report["eligible_for_static_aot"]:
+        p.exit(3, "Game data or static AOT not ready; see report above.\n")
     for name in ("out", "ndk", "sdk", "graphics_sdk", "vorbis_dir"):
         if getattr(a, name) is None:
             p.error("--" + name.replace("_","-") + " is required for APK build")
