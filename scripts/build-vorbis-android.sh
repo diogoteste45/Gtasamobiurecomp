@@ -11,7 +11,7 @@ curl -fL --retry 3 https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.ta
 printf '%s\n' '0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664  ogg.tar.gz' '0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab  vorbis.tar.gz' | sha256sum -c -
 tar -xzf ogg.tar.gz
 tar -xzf vorbis.tar.gz
-common=(-G Ninja -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib)
+common=(-G Ninja -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib)
 cmake -S libogg-1.3.5 -B ogg-build "${common[@]}"
 cmake --build ogg-build --parallel 2
 cmake --install ogg-build
