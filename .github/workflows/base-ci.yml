@@ -20,9 +20,13 @@ jobs:
         run: cmake --build build --parallel 2
       - name: Regression
         run: ctest --test-dir build --output-on-failure
+      - name: Install Vorbis test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libvorbis-dev ffmpeg
+      - name: Generate original synthetic audio fixture
+        run: ffmpeg -hide_banner -loglevel error -f lavfi -i sine=frequency=440:sample_rate=22050:duration=0.2 -c:a libvorbis -y build/gta-test.ogg
       - name: Win32 runtime contract (base + GTA)
         run: |
-          c++ -std=c++20 -Wall -Wextra -Ibuild/codigo_gerado -Iupstream/runtime/guest upstream/tests/win32_import_contract.cpp upstream/runtime/guest/hle_win32.cpp -o build/win32_import_contract
+          c++ -std=c++20 -DCARS_GTA_VORBIS=1 -Wall -Wextra -Ibuild/codigo_gerado -Iupstream/runtime/guest upstream/tests/win32_import_contract.cpp upstream/runtime/guest/hle_win32.cpp -o build/win32_import_contract -lvorbisfile -lvorbis -logg
           build/win32_import_contract
       - name: Validate GTA profile
         run: python3 -c 'import tomllib; tomllib.load(open("configs/gtasa.toml","rb"))'
