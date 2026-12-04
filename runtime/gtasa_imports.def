@@ -1,0 +1,4 @@
+CARS_IMPORT("kernel32.dll", GetSystemDefaultLCID, 0, stdcall, GetSystemDefaultLCID)
+CARS_IMPORT("kernel32.dll", lstrlenA, 1, stdcall, lstrlenA)
+CARS_IMPORT("kernel32.dll", lstrcpyA, 2, stdcall, lstrcpyA)
+CARS_IMPORT("kernel32.dll", lstrcatA, 2, stdcall, lstrcatA)
