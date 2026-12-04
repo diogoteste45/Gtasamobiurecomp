@@ -145,6 +145,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("game_folder", type=Path)
     p.add_argument("--preflight-only", action="store_true")
+    p.add_argument("--exe-only", action="store_true", help="Compile the original PE now; validate game assets on the phone before launching")
     p.add_argument("--out", type=Path)
     p.add_argument("--ndk", type=Path)
     p.add_argument("--sdk", type=Path)
@@ -164,14 +165,14 @@ def main():
         p.error(str(e))
     print(json.dumps({"exe": str(exe), "pe": report, "missing_game_data": missing}, indent=2), flush=True)
     if a.preflight_only:
-        if missing:
+        if missing and not a.exe_only:
             p.exit(3, "Game data missing; see report above.\n")
         if not report["eligible_for_static_aot"]:
             print("Layout inspection completed. Static AOT remains blocked pending a verified mutable-code strategy.", file=sys.stderr)
         return
-    if missing or not report["eligible_for_static_aot"]:
+    if (missing and not a.exe_only) or not report["eligible_for_static_aot"]:
         p.exit(3, "Game data or static AOT not ready; see report above.\n")
-    for name in ("out", "ndk", "sdk", "graphics_sdk", "vorbis_dir"):
+    for name in ("out", "ndk", "sdk", "graphics_sdk"):
         if getattr(a, name) is None:
             p.error("--" + name.replace("_","-") + " is required for APK build")
     out = a.out.resolve()
@@ -180,6 +181,8 @@ def main():
     if a.jobs < 1:
         p.error("--jobs must be positive")
     graphics = a.graphics_sdk.resolve()
+    if a.vorbis_dir is None:
+        a.vorbis_dir = graphics / "vorbis"
     for item in ("dxvk/include/native/directx/d3d9.h", "payload/lib/arm64-v8a/libdxvk_d3d9.so", "ffmpeg/include/libavformat/avformat.h"):
         if not (graphics / item).is_file():
             p.error("Graphics SDK missing: " + item)
@@ -214,6 +217,8 @@ def main():
     run(*args)
     print("Private APK: " + str(out / "apk/GTA-SA-AOT-ARM64-private.apk"))
     print("Inspect report.json and gen/instrucoes_nao_suportadas.txt; build is not gameplay validation.")
+    if missing:
+        print("Game assets must be supplied on the phone before launching.", file=sys.stderr)
 
 if __name__ == "__main__":
     main()
