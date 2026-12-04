@@ -33,6 +33,9 @@
     assert(gta_invoke("ole32.dll!couninitialize",{})==0);
     assert(gta_invoke("ddraw.dll!directdrawcreateex",{0,0x110a0,0x11090,0})==0x80004001u);
     assert(cars_load32(b,0x110a0)==0);
-    bool eax_trapped=false;
-    try{runtime.exports.at("eax.dll!#6")(ctx,b);}catch(const std::runtime_error&){eax_trapped=true;}
-    assert(eax_trapped);
+    assert(runtime.exports.at("eax.dll!#6")==runtime.exports.at("eax.dll!eaxdirectsoundcreate8"));
+    assert(gta_invoke("eax.dll!#6",{0,0,0})==0x80070057u);
+    assert(gta_invoke("eax.dll!#6",{0,0x110a0,1})==0x80040110u);
+    assert(cars_load32(b,0x110a0)==0);
+    assert(gta_invoke("eax.dll!#6",{0,0x110a0,0})==0x88780078u);
+    assert(cars_load32(b,0x110a0)==0);
