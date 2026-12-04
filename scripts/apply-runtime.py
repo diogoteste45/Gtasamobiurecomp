@@ -295,5 +295,5 @@ insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if
            gta_key=="user32.dll!getdlgitem"||
            gta_key=="gdi32.dll!deleteobject"||
            gta_key=="ole32.dll!cocreateinstance"||
-           gta_key=="ddraw.dll!directdrawcreateex")return;
+           gta_key=="ddraw.dll!directdrawcreateex"||gta_key.rfind("eax.dll!",0)==0)return;
 ''')
