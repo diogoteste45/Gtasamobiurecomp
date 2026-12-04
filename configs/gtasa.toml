@@ -1,0 +1,10 @@
+# GTA SA PE32: discover from the real entry point, not Cars addresses.
+[discovery]
+functions_va = []
+functions_rva = []
+function_pointer_ranges_va = []
+scan_rdata = true
+scan_relocations = true
+scan_all_pointer_tables = false
+pdata_rva12 = false
+max_instructions = 20000000
