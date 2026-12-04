@@ -94,3 +94,28 @@ insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if
            gta_key=="winmm.dll!timebeginperiod"||
            gta_key=="winmm.dll!timeendperiod")return;
 ''')
+
+# Resource directory and virtual input focus.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    std::map<u32,std::pair<u32,u32>> gta_resources;
+    std::unordered_set<u32> gta_loaded_resources;
+    u32 gta_capture=0,gta_focus=0,gta_foreground=0;
+''')
+insert(cpp,"    rt().window->destroy(it->second);rt().hwnds.erase(it);",'''    if(rt().gta_capture==hwnd)rt().gta_capture=0;
+    if(rt().gta_focus==hwnd)rt().gta_focus=0;
+    if(rt().gta_foreground==hwnd)rt().gta_foreground=0;
+''')
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_resources.inc").read_text())
+addition=(root/"runtime/gtasa_resources.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/resources_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key=="kernel32.dll!findresourcea"||
+           gta_key=="kernel32.dll!findresourcew"||
+           gta_key=="kernel32.dll!loadresource"||
+           gta_key=="kernel32.dll!lockresource"||
+           gta_key=="kernel32.dll!sizeofresource"||
+           gta_key=="user32.dll!setcapture"||
+           gta_key=="user32.dll!releasecapture"||
+           gta_key=="user32.dll!setfocus"||
+           gta_key=="user32.dll!setforegroundwindow")return;
+''')
