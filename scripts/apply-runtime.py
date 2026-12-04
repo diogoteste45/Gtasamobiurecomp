@@ -211,3 +211,18 @@ insert(cpp,'    t["dsound.dll!#11"] = &DirectSoundCreate8;','''    t["ws2_32.dll
 insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/winsock_contract.inc").read_text())
 insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key.rfind("ws2_32.dll!",0)==0)return;
 ''')
+
+# Locale and guest COM apartment bookkeeping.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    std::map<u32,u32> gta_com_sta;
+''')
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_locale_com.inc").read_text())
+addition=(root/"runtime/gtasa_locale_com.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/locale_com_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key=="kernel32.dll!getdateformata"||
+           gta_key=="kernel32.dll!gettimeformata"||
+           gta_key=="kernel32.dll!fatalappexita"||
+           gta_key=="ole32.dll!coinitialize"||
+           gta_key=="ole32.dll!couninitialize")return;
+''')
