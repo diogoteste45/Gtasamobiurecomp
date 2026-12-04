@@ -1,0 +1,9 @@
+#if defined(CARS_GTA_VORBIS)
+CARS_IMPORT("vorbisfile.dll", ov_open_callbacks, 8, cdecl, gta_ov_open_callbacks)
+CARS_IMPORT("vorbisfile.dll", ov_clear, 1, cdecl, gta_ov_clear)
+CARS_IMPORT("vorbisfile.dll", ov_time_total, 2, cdecl, gta_ov_time_total)
+CARS_IMPORT("vorbisfile.dll", ov_time_tell, 1, cdecl, gta_ov_time_tell)
+CARS_IMPORT("vorbisfile.dll", ov_read, 7, cdecl, gta_ov_read)
+CARS_IMPORT("vorbisfile.dll", ov_info, 2, cdecl, gta_ov_info)
+CARS_IMPORT("vorbisfile.dll", ov_time_seek, 3, cdecl, gta_ov_time_seek)
+#endif
