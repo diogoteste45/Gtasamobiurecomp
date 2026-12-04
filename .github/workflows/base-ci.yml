@@ -12,12 +12,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch pinned Cars source
         run: git submodule update --init upstream
+      - name: Apply GTA runtime overlay
+        run: python3 scripts/apply-runtime.py
       - name: Configure
         run: cmake -S upstream -B build -DCARS_FETCH_DEPS=ON -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: cmake --build build --parallel 2
       - name: Regression
         run: ctest --test-dir build --output-on-failure
+      - name: Win32 runtime contract (base + GTA)
+        run: |
+          c++ -std=c++20 -Wall -Wextra -Ibuild/codigo_gerado -Iupstream/runtime/guest upstream/tests/win32_import_contract.cpp upstream/runtime/guest/hle_win32.cpp -o build/win32_import_contract
+          build/win32_import_contract
       - name: Validate GTA profile
         run: python3 -c 'import tomllib; tomllib.load(open("configs/gtasa.toml","rb"))'
       - name: Audit tool smoke test
