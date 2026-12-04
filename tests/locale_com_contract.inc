@@ -1,0 +1,23 @@
+    constexpr u32 dt=0x11080, dt_out=0x110a0;
+    const u32 dt_fields[]={2024,2,0,29,13,5,9,0};
+    for(unsigned i=0;i<8;++i)cars_store_n(b,dt+2*i,dt_fields[i],2);
+    assert(gta_invoke("kernel32.dll!getdateformata",{0x409,0,dt,0,0,0})==10);
+    assert(gta_invoke("kernel32.dll!getdateformata",{0x409,0,dt,0,dt_out,64})==10);
+    assert(std::strcmp(reinterpret_cast<char*>(b+dt_out),"2/29/2024")==0);
+    assert(gta_invoke("kernel32.dll!getdateformata",{0x409,2,dt,0,dt_out,64})>0);
+    assert(std::strcmp(reinterpret_cast<char*>(b+dt_out),"Thursday, February 29, 2024")==0);
+    assert(gta_invoke("kernel32.dll!gettimeformata",{0x409,0,dt,0,dt_out,64})==11);
+    assert(std::strcmp(reinterpret_cast<char*>(b+dt_out),"1:05:09 PM")==0);
+    assert(gta_invoke("kernel32.dll!gettimeformata",{0x409,8,dt,0,dt_out,64})==9);
+    assert(std::strcmp(reinterpret_cast<char*>(b+dt_out),"13:05:09")==0);
+    assert(gta_invoke("kernel32.dll!getdateformata",{0x409,0,dt,0,dt_out,2})==0);
+    cars_store_n(b,dt+6,30,2);
+    assert(gta_invoke("kernel32.dll!getdateformata",{0x409,0,dt,0,dt_out,64})==0);
+    assert(gta_invoke("ole32.dll!coinitialize",{0})==0);
+    assert(gta_invoke("ole32.dll!coinitialize",{0})==1);
+    assert(gta_invoke("ole32.dll!couninitialize",{})==0);
+    assert(gta_invoke("ole32.dll!couninitialize",{})==0);
+    assert(runtime.gta_com_sta.empty());
+    bool gta_fatal=false;
+    try{gta_invoke("kernel32.dll!fatalappexita",{0,0});}catch(const GuestExit& e){gta_fatal=e.code==1;}
+    assert(gta_fatal);
