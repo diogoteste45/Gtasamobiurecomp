@@ -1,0 +1,38 @@
+    // Console handlers remain local to the guest; no host signal interception.
+    assert(gta_invoke("kernel32.dll!setconsolectrlhandler",{0,1})==1&&runtime.gta_ignore_ctrl_c);
+    assert(gta_invoke("kernel32.dll!setconsolectrlhandler",{0,0})==1&&!runtime.gta_ignore_ctrl_c);
+    assert(gta_invoke("kernel32.dll!setconsolectrlhandler",{0x11000,1})==1);
+    assert(gta_invoke("kernel32.dll!setconsolectrlhandler",{0x11000,0})==1&&runtime.gta_console_handlers.empty());
+    assert(gta_invoke("kernel32.dll!terminatethread",{0,7})==0);
+    auto gta_thread=std::make_shared<Runtime::SyncObject>();
+    gta_thread->event=true;gta_thread->manual=true;gta_thread->thread=true;gta_thread->tid=0x888;
+    runtime.sync_handles[0x78888888]=gta_thread;runtime.threads_by_tid[gta_thread->tid]=gta_thread;
+    runtime.spawn_thread=[](X86Context&,u32,u32,u32,u32,u32,std::shared_ptr<Runtime::SyncObject>){};
+    assert(gta_invoke("kernel32.dll!terminatethread",{0x78888888,7})==1);
+    assert(gta_thread->signaled&&gta_thread->exit_code==7);
+    assert(gta_invoke("kernel32.dll!waitforsingleobject",{0x78888888,0})==0);
+    runtime.sync_handles.erase(0x78888888);runtime.threads_by_tid.erase(gta_thread->tid);runtime.spawn_thread={};
+    assert(gta_invoke("user32.dll!dialogboxparama",{0,42,0,0x11000,7})==0xffffffffu);
+    constexpr u32 dlg=0x1344,ctl=0x1348;
+    runtime.hwnds[dlg]=&window;runtime.hwnds[ctl]=&window;
+    runtime.gta_dialogs[dlg].controls[1]=ctl;
+    assert(gta_invoke("user32.dll!getdlgitem",{dlg,1})==ctl);
+    assert(gta_invoke("user32.dll!getdlgitem",{dlg,2})==0);
+    assert(gta_invoke("user32.dll!enddialog",{dlg,42})==1);
+    assert(runtime.gta_dialogs[dlg].ended&&runtime.gta_dialogs[dlg].result==42);
+    runtime.gta_dialogs.erase(dlg);runtime.hwnds.erase(dlg);runtime.hwnds.erase(ctl);
+    runtime.gta_gdi_objects[0x71000001]={false,false};
+    assert(gta_invoke("gdi32.dll!deleteobject",{0x71000001})==1);
+    assert(gta_invoke("gdi32.dll!deleteobject",{0x71000001})==0);
+    constexpr std::uint8_t gta_di_cls[]={0xe4,0x09,0xe6,0x25,0x59,0xb2,0xcf,0x11,0xbf,0xc7,0x44,0x45,0x53,0x54,0,0};
+    constexpr std::uint8_t gta_di_iid[]={0x30,0x80,0x79,0xbf,0x3a,0x48,0xa2,0x4d,0xaa,0x99,0x5d,0x64,0xed,0x36,0x97,0};
+    std::memcpy(b+0x11080,gta_di_cls,16);std::memcpy(b+0x11090,gta_di_iid,16);
+    assert(gta_invoke("ole32.dll!cocreateinstance",{0x11080,0,1,0x11090,0x110a0})==0x800401f0u);
+    assert(gta_invoke("ole32.dll!coinitialize",{0})==0);
+    assert(gta_invoke("ole32.dll!cocreateinstance",{0x11080,0,4,0x11090,0x110a0})==0x80040154u);
+    assert(gta_invoke("ole32.dll!couninitialize",{})==0);
+    assert(gta_invoke("ddraw.dll!directdrawcreateex",{0,0x110a0,0x11090,0})==0x80004001u);
+    assert(cars_load32(b,0x110a0)==0);
+    bool eax_trapped=false;
+    try{runtime.exports.at("eax.dll!#6")(ctx,b);}catch(const std::runtime_error&){eax_trapped=true;}
+    assert(eax_trapped);
