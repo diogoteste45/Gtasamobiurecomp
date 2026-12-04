@@ -1,0 +1,120 @@
+name: GTA native graphics and audio SDK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/gta-sdk.yml'
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NDK_REV: '28.2.13676358'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Prepare native dependencies
+        run: |
+          git submodule update --init upstream
+          sdkmanager "ndk;$NDK_REV"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools pkg-config
+          python3 -m pip install --user --break-system-packages 'meson==1.9.1'
+          mkdir -p apk-work/assets
+      - name: Compilar DXVK Native para Android
+        shell: bash
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_REV"
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          git clone --branch v3.1.1 --depth 1 --recurse-submodules --shallow-submodules https://github.com/doitsujin/dxvk.git apk-work/dxvk
+          test "$(git -C apk-work/dxvk rev-parse HEAD)" = b1a1c99ab52b687cf950d62c88bc2fa316b41663
+          git -C apk-work/dxvk apply --check "$PWD/upstream/android/third_party/dxvk-3.1.1-android.patch"
+          git -C apk-work/dxvk apply "$PWD/upstream/android/third_party/dxvk-3.1.1-android.patch"
+          python3 upstream/android/third_party/enable_custom_vulkan.py apk-work/dxvk
+          python3 upstream/android/third_party/relax_dxvk_d3d9.py apk-work/dxvk
+          python3 upstream/android/third_party/fix_dxvk_android_wsi.py apk-work/dxvk
+          git -C apk-work/dxvk diff --check
+          cat > apk-work/arm64.ini <<CROSS
+          [binaries]
+          c = ['$bin/clang', '--target=aarch64-linux-android29', '-fno-emulated-tls']
+          cpp = ['$bin/clang++', '--target=aarch64-linux-android29', '-fno-emulated-tls']
+          ar = '$bin/llvm-ar'
+          strip = '$bin/llvm-strip'
+
+          [built-in options]
+          cpp_link_args = ['-static-libstdc++', '-Wl,-z,max-page-size=16384']
+          c_link_args = ['-Wl,-z,max-page-size=16384']
+
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'armv8'
+          endian = 'little'
+          CROSS
+          meson setup apk-work/dxvk-build apk-work/dxvk --cross-file "$PWD/apk-work/arm64.ini" --buildtype=release \
+            -Denable_dxgi=false -Denable_d3d8=false -Denable_d3d10=false -Denable_d3d11=false \
+            -Dnative_sdl2=disabled -Dnative_sdl3=disabled -Dnative_glfw=disabled
+          ninja -C apk-work/dxvk-build -j 3
+          mkdir -p apk-work/payload/lib/arm64-v8a
+          cp apk-work/dxvk-build/src/d3d9/libdxvk_d3d9.so apk-work/payload/lib/arm64-v8a/
+          cp apk-work/dxvk/LICENSE apk-work/assets/LICENSE-DXVK.txt
+          "$bin/llvm-strip" --strip-unneeded apk-work/payload/lib/arm64-v8a/libdxvk_d3d9.so
+      - name: Compilar libadrenotools e embutir os Turnip
+        shell: bash
+        run: |
+          ndk="$ANDROID_HOME/ndk/$NDK_REV"
+          git clone --no-checkout https://github.com/bylaws/libadrenotools.git apk-work/adrenotools
+          git -C apk-work/adrenotools checkout 8fae8ce254dfc1344527e05301e43f37dea2df80
+          git -C apk-work/adrenotools submodule update --init --recursive
+          cmake -S apk-work/adrenotools -B apk-work/adrenotools-build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGEN_INSTALL_TARGET=ON \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static
+          cmake --build apk-work/adrenotools-build --parallel 2
+          cmake --install apk-work/adrenotools-build --prefix "$PWD/apk-work/adrenotools-install"
+          for lib in adrenotools hook_impl main_hook file_redirect_hook gsl_alloc_hook; do
+            so=$(find apk-work/adrenotools-install -name "lib$lib.so" -print -quit)
+            test -n "$so"
+            cp "$so" apk-work/payload/lib/arm64-v8a/
+          done
+          cp apk-work/adrenotools/LICENSE apk-work/assets/LICENSE-adrenotools.txt
+          cp apk-work/adrenotools/lib/linkernsbypass/LICENSE apk-work/assets/LICENSE-linkernsbypass.txt
+          fetch_driver() {
+            local name="$1" sha="$2" url="$3" libsha="$4"
+            curl -fsSL --retry 3 "$url" -o "apk-work/$name.zip"
+            echo "$sha  apk-work/$name.zip" | sha256sum -c
+            mkdir -p "apk-work/assets/drivers/$name"
+            unzip -p "apk-work/$name.zip" libvulkan_freedreno.so > "apk-work/assets/drivers/$name/libvulkan_freedreno.so"
+            unzip -p "apk-work/$name.zip" meta.json > "apk-work/assets/drivers/$name/meta.json"
+            echo "$libsha  apk-work/assets/drivers/$name/libvulkan_freedreno.so" | sha256sum -c
+          }
+          mirror=https://github.com/The412Banner/Nightlies/releases/download/stevenmxz-drivers
+          fetch_driver gen8 a7b1209e9cd4e87aac70e46991d7f07465810ef667fcead24ae82bfa68d7388a \
+            "$mirror/v36_Turnip_Gen8_V36.zip" 717812c3c51fd2836931ec22b82d13e805d763ec425f86bafdfa92f54c1ac29d
+          fetch_driver r5 2a619419c8c968f5f065315030db51a0778eeaf6c57132690a1e52f3d6967313 \
+            "$mirror/v26.3.0-R5_Turnip_v26.3.0-R5.zip" adea90efaa977350a201c04363fac587435f1382e7b46037405a0be8f6bda54b
+      - name: Build ARM64 Vorbis audio dependencies
+        run: bash scripts/build-vorbis-android.sh "$ANDROID_HOME/ndk/$NDK_REV" "$PWD/apk-work/vorbis"
+      - name: Build FFmpeg SDK for native media support
+        run: bash upstream/android/third_party/build_bink_ffmpeg.sh "$ANDROID_HOME/ndk/$NDK_REV" "$PWD/apk-work/ffmpeg" "$RUNNER_TEMP/ffmpeg-src"
+      - name: Package reusable SDK (no game executable or test fixture)
+        run: |
+          mkdir -p gta-sdk/dxvk/include gta-sdk/payload gta-sdk/assets
+          cp -a apk-work/dxvk/include/native gta-sdk/dxvk/include/
+          cp -a apk-work/payload/lib gta-sdk/payload/
+          cp -a apk-work/assets/. gta-sdk/assets/
+          cp -a apk-work/ffmpeg apk-work/vorbis gta-sdk/
+          test -f gta-sdk/dxvk/include/native/directx/d3d9.h
+          test -f gta-sdk/payload/lib/arm64-v8a/libdxvk_d3d9.so
+          test -f gta-sdk/vorbis/lib/libvorbisfile.a
+          tar -czf gta-sdk-arm64.tar.gz gta-sdk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GTA-Native-SDK-ARM64
+          path: gta-sdk-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 14
