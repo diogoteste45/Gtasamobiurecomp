@@ -258,3 +258,36 @@ if(CARS_GTA_VORBIS_ROOT)
 endif()
 """.replace("TARGET_NAME",target)
     replace_once(cmake,marker,addition)
+
+# Final import inventory. Unsupported backends report errors rather than fake success.
+insert(header,"    std::unordered_map<u32, void*> hwnds;",'''    bool gta_ignore_ctrl_c=false;
+    std::vector<u32> gta_console_handlers;
+    struct GtaDialog {bool ended=false;u32 result=0;std::map<u32,u32> controls;};
+    std::map<u32,GtaDialog> gta_dialogs;
+    std::function<u32(X86Context&,u32,u32,u32,u32,u32)> gta_dialog_backend;
+    struct GtaGdiObject {bool stock=false,selected=false;};
+    std::map<u32,GtaGdiObject> gta_gdi_objects;
+    std::unordered_set<u32> gta_di_uninitialized;
+''')
+insert(cpp,"u32 di_make(unsigned kind);","void gta_di_initialize(X86Context&,std::uint8_t*);\n")
+replace_once(cpp,"else{h[3]=di_create_device;h[4]=di_enum_devices;h[5]=di_status;}", "else{h[3]=di_create_device;h[4]=di_enum_devices;h[5]=di_status;h[7]=gta_di_initialize;}")
+insert(cpp,"    if(!n){cars_store32(b,g,0);rt().input_objects.erase(g);}",'''    if(!n)rt().gta_di_uninitialized.erase(g);
+''')
+for anchor in ["void di_create_device(X86Context& c,std::uint8_t* b){","void di_enum_devices(X86Context& c,std::uint8_t* b){","void di_status(X86Context& c,std::uint8_t* b){"]:
+    argc=4 if "create_device" in anchor else 5 if "enum_devices" in anchor else 2
+    replace_once(cpp,anchor,anchor+"\n    if(rt().gta_di_uninitialized.contains(arg(c,b,0)))return ret(c,b,0x80070015u,"+str(argc)+");")
+insert(cpp,"void ExitProcess(X86Context& c, std::uint8_t* b)",(root/"runtime/gtasa_final.inc").read_text())
+addition=(root/"runtime/gtasa_final.def").read_text()
+s=defs.read_text()
+if addition not in s: defs.write_text(s+"\n"+addition)
+insert(cpp,'    t["dsound.dll!#11"] = &DirectSoundCreate8;', '    t["eax.dll!#6"] = &gta_eax_ordinal6;\n')
+insert(test,"    const auto run = [&](const char* name, unsigned argc) {",(root/"tests/final_contract.inc").read_text())
+insert(test,"        ctx.esp = 64;\n        ctx.ebx = 0x01020304;",'''        if(gta_key=="kernel32.dll!terminatethread"||
+           gta_key=="kernel32.dll!setconsolectrlhandler"||
+           gta_key=="user32.dll!dialogboxparama"||
+           gta_key=="user32.dll!enddialog"||
+           gta_key=="user32.dll!getdlgitem"||
+           gta_key=="gdi32.dll!deleteobject"||
+           gta_key=="ole32.dll!cocreateinstance"||
+           gta_key=="ddraw.dll!directdrawcreateex")return;
+''')
