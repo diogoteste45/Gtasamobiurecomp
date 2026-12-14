@@ -1,0 +1,32 @@
+name: MKA Android native probe
+on:
+  push:
+    branches: [mka-android]
+    paths:
+      - 'mka/**'
+      - '.github/workflows/mka-android.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64-probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test XBE parser using synthetic input
+        run: python3 mka/tools/check_xbe.py --self-test
+      - name: Build Android ARM64 Vulkan probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -f "$ndk/build/cmake/android.toolchain.cmake"
+          cmake -S mka/native -B mka-build -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+          cmake --build mka-build --parallel 2
+          file mka-build/mka-vulkan-probe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-vulkan-probe-arm64
+          path: mka-build/mka-vulkan-probe
+          if-no-files-found: error
