@@ -8,6 +8,8 @@ import hashlib
 import re
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -22,8 +24,11 @@ def edit(path, fn):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--source", type=Path, required=True,
-                   help="clean checkout of pinned ShaolinMonks-Android")
+    sources = p.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--source", type=Path,
+                         help="clean checkout of pinned ShaolinMonks-Android")
+    sources.add_argument("--source-archive", type=Path,
+                         help="Git archive of the pinned upstream commit from CI")
     p.add_argument("--output", type=Path, required=True,
                    help="new private build folder, outside Git repositories")
     p.add_argument("--config", type=Path, required=True,
@@ -31,16 +36,27 @@ def main():
     p.add_argument("--xbe", type=Path, required=True)
     p.add_argument("--generated", type=Path, required=True)
     a = p.parse_args()
-    source, out, cfg, xbe, gen = (x.resolve() for x in
-                                  (a.source, a.output, a.config, a.xbe, a.generated))
+    out, cfg, xbe, gen = (x.resolve() for x in
+                          (a.output, a.config, a.xbe, a.generated))
+    temp = tempfile.TemporaryDirectory() if a.source_archive else None
+    if temp is not None:
+        with tarfile.open(a.source_archive, "r:*") as archive:
+            members = archive.getmembers()
+            if archive.pax_headers.get("comment", "").strip() != PIN:
+                p.error("Git archive does not match the pinned commit")
+            archive.extractall(temp.name, members=members, filter="data")
+        source = Path(temp.name) / "shaolin-host"
+    else:
+        source = a.source.resolve()
     if out.exists() or any((x / ".git").exists() for x in out.parents):
         p.error("output must be new and outside any Git checkout")
     if not xbe.is_file() or hashlib.sha256(xbe.read_bytes()).hexdigest() != EXPECTED:
         p.error("not the supported Xbox NTSC-U image")
-    if subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip() != PIN:
-        p.error("wrong upstream revision")
-    if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
-        p.error("source checkout must be clean")
+    if temp is None:
+        if subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip() != PIN:
+            p.error("wrong upstream revision")
+        if subprocess.check_output(["git", "-C", str(source), "status", "--porcelain"], text=True).strip():
+            p.error("source checkout must be clean")
     data = tomllib.loads(cfg.read_text(encoding="utf-8"))
     im = data.get("xbe", {})
     if (im.get("title"), im.get("entry"), im.get("xdk")) != (0x4D570034, 0x002AAC10, 5849):
@@ -56,6 +72,8 @@ def main():
     shutil.copytree(source, out, ignore=shutil.ignore_patterns(
         ".git", ".github", "assets", "iso", "generated", "out", "build", ".gradle", ".cxx",
         "local.properties", "third_party"))
+    if temp is not None:
+        temp.cleanup()
     shutil.copyfile(cfg, out / "config/game.toml")
     # All original game's guest-address hooks and cheats must be removed.
     # A deliberately minimal host retains UI/input/audio, not Shaolin game logic.
