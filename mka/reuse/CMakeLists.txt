@@ -27,3 +27,30 @@ if(NOT ANDROID)
   enable_testing()
   add_test(NAME hlsl_to_spirv COMMAND mka-shader-test)
 endif()
+
+# Compile the actual D3D8/Vulkan host backend from the pinned Shaolin Monks tree.
+# This is an object-library milestone: linking the full guest/runtime is separate.
+option(MKA_COMPILE_RENDERER "Cross-compile upstream Vulkan backend" OFF)
+if(MKA_COMPILE_RENDERER)
+  if(NOT ANDROID)
+    message(FATAL_ERROR "Renderer compilation requires Android NDK")
+  endif()
+  set(SDL_SHARED ON CACHE BOOL "" FORCE)
+  set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+  set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+  set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+  set(SDL_RENDER OFF CACHE BOOL "" FORCE)
+  set(SDL_GPU OFF CACHE BOOL "" FORCE)
+  set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(SDL GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG release-3.4.16 GIT_SHALLOW TRUE)
+  FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.91.0 GIT_SHALLOW TRUE)
+  FetchContent_Declare(tomlplusplus GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git GIT_TAG v3.4.0 GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(SDL imgui tomlplusplus)
+  add_library(mka-vulkan-backend STATIC "${MKA_HOST_SOURCE}/native/vulkan.cpp")
+  target_include_directories(mka-vulkan-backend PRIVATE
+    "${MKA_HOST_SOURCE}/native/compat" "${MKA_HOST_SOURCE}/sdk/harness/compat"
+    "${MKA_HOST_SOURCE}/native" "${MKA_HOST_SOURCE}/src"
+    "${MKA_HOST_SOURCE}/sdk/runtime" "${imgui_SOURCE_DIR}")
+  target_compile_options(mka-vulkan-backend PRIVATE -fno-strict-aliasing -fsigned-char "-include" "${MKA_HOST_SOURCE}/native/compat/crt.h")
+  target_link_libraries(mka-vulkan-backend PRIVATE SDL3::SDL3 tomlplusplus::tomlplusplus mka_shader vulkan android log)
+endif()
