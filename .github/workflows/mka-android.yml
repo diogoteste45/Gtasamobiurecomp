@@ -255,24 +255,11 @@ jobs:
         run: |
           python3 mka/tools/prepare_apk_template.py upstream-shaolin
           git clone --depth 1 --branch release-3.4.16 https://github.com/libsdl-org/SDL.git upstream-shaolin/third_party/SDL
-      - name: Compile Android activity and resources without guest code
-        working-directory: upstream-shaolin
-        run: |
-          set -euo pipefail
-          chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
-          test -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Compile Java and resources directly without Gradle
+        run: bash mka/tools/build_apk_template.sh upstream-shaolin package-tools
       - name: Package unsigned template and signing tools for local assembly
         run: |
-          set -euo pipefail
-          mkdir -p package-tools
-          cp upstream-shaolin/app/build/outputs/apk/release/app-release-unsigned.apk package-tools/template-unsigned.apk
-          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
-          bt="$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          cp "$bt/zipalign" package-tools/
-          cp "$bt/lib/apksigner.jar" package-tools/
-          if [ -f "$bt/NOTICE.txt" ]; then cp "$bt/NOTICE.txt" package-tools/; fi
-          tar -czf "$RUNNER_TEMP/mka-package-tools.tar.gz" -C package-tools .
+          tar -czf "$RUNNER_TEMP/mka-package-tools.tar.gz" -C package-tools template-unsigned.apk zipalign apksigner.jar
       - uses: actions/upload-artifact@v4
         with:
           name: mka-package-template-NOT-A-GAME
