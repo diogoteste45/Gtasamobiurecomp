@@ -82,15 +82,27 @@ def main():
         file.unlink()
     (game / "mka_host.cpp").write_text(
         '#include "common/options.h"\n'
+        '#include "common/menu_tap.h"\n'
         'namespace game {\n'
         'bool LanguageAvailable(const std::string& code) { return code == "int"; }\n'
         'bool HudShown() { return true; }\n'
-        'void ApplyCheats() {} // deliberately disabled; no MKA guest addresses validated\n'
+        'void ApplyCheats() {} // optional title-specific cheats disabled\n'
+        'void MenuQuad(uint32_t, float, float, float, float, float, float, float, float) {}\n'
+        'void MenuFrame() {}\n'
+        'bool CurrentMenu(MenuList& out) { out = {}; return false; }\n'
+        'void PromptQuad(uint32_t, float, float, float, float, float, float, float, float) {}\n'
+        'void PromptFrame() {}\n'
+        'bool CurrentPrompts(std::vector<Prompt>& out) { out.clear(); return false; }\n'
+        'void CurrentIcons(std::vector<Prompt>& out) { out.clear(); }\n'
         '}\nnamespace app { uint32_t ConsoleLanguage() { return 1; } }\n',
         encoding="utf-8")
     edit(out / "src/common/options.h", lambda s: s.replace(
         "bool frame_skip = true;", "bool frame_skip = false;").replace(
         "uint32_t aspect_ratio = 0;", "uint32_t aspect_ratio = 133;"))
+    # Drop menu controls whose title-specific behavior is deliberately disabled.
+    edit(out / "src/common/menu.cpp", lambda s: re.sub(
+        r'^[ \t]*\{Kind::Value, k(?:Ultrawide|FrameSkip|Ps2Buttons|UnlockCharacters|UnlockExtras|SkipCutscenes|GodMode|OneHitKill|MaxHealth|InfiniteFatality|InfiniteEnergy|MaxMana|MaxExperience),[^\n]*\n',
+        '', s, flags=re.M).replace('    {Kind::Heading, -1, "CHEATS"},\n', ''))
     # Keep JNI names synchronized with the Java class/package.
     roots = [out / "native", out / "src", out / "app"]
     for root in roots:
@@ -120,6 +132,8 @@ def main():
         '', s, flags=re.M))
     edit(out / "app/src/main/res/values/strings.xml", lambda s: s.replace(
         "Port by Rangga Casper", "Experimental MKA port; Android host by Rangga Casper"))
+    edit(out / "sdk/runtime/app/app.h", lambda s: s.replace(
+        "uint32_t render_percent = 100;", "uint32_t render_percent = 50;"))
     print("Staged host:", out)
     print("Experimental build command (from staged folder):")
     print(f'gradlew.bat assembleDebug "-PxbeGenerated={gen}" "-PxbeImage={xbe}"')
