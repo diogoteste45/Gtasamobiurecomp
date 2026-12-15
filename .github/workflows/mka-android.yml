@@ -218,3 +218,26 @@ jobs:
           name: mka-arm64-sysroot
           path: ${{ runner.temp }}/mka-arm64-sysroot.tar.gz
           if-no-files-found: error
+  android-link-tools:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export real NDK unwind library for local linking
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          toolchain="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
+          unwind="$("$toolchain/bin/aarch64-linux-android29-clang++" --print-file-name=libunwind.a)"
+          test -f "$unwind"
+          mkdir -p bundle
+          cp "$unwind" bundle/libunwind.a
+          cp "$ndk/source.properties" bundle/
+          if [ -f "$ndk/NOTICE" ]; then cp "$ndk/NOTICE" bundle/; fi
+          file bundle/libunwind.a
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-unwind-arm64
+          path: bundle/
+          if-no-files-found: error
