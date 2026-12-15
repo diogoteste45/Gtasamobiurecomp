@@ -122,3 +122,29 @@ jobs:
             mka-tools/xbe_symbols.exe
             mka-tools/xbe_recomp.exe
           if-no-files-found: error
+  xbe-recompiler-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: RanggaCasper/ShaolinMonks-Android
+          ref: 2e346bcad9109b795b126ebcc558f036eeb35344
+          path: upstream-shaolin
+          persist-credentials: false
+      - name: Build native Linux recompiler and XDK scanner
+        run: |
+          set -euo pipefail
+          cmake -S upstream-shaolin/tools -B mka-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build mka-linux --parallel 2
+          file mka-linux/xbe_symbols mka-linux/xbe_recomp
+          mkdir -p bundle
+          cp mka-linux/xbe_symbols mka-linux/xbe_recomp bundle/
+          cp -a upstream-shaolin/sdk/xdk bundle/
+          cp upstream-shaolin/LICENSE bundle/LICENSE-host
+          if [ -f upstream-shaolin/sdk/LICENSE ]; then cp upstream-shaolin/sdk/LICENSE bundle/LICENSE-sdk; fi
+          tar -czf mka-linux-tools.tar.gz -C bundle .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-recompiler-linux
+          path: mka-linux-tools.tar.gz
+          if-no-files-found: error
