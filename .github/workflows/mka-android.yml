@@ -85,7 +85,7 @@ jobs:
           name: mka-shader-test-arm64
           path: shader-android/mka-shader-test
   xbe-recompiler:
-    runs-on: windows-2025
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
         with:
@@ -95,7 +95,13 @@ jobs:
       - name: Build vendored TGP482 recompiler and symbol scanner
         shell: cmd
         run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=amd64
+          set "VSROOT="
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT exit /b 1
+          call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
+          if errorlevel 1 exit /b 1
+          clang-cl --version
+          if errorlevel 1 exit /b 1
           cmake -S tools -B mka-tools -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
           if errorlevel 1 exit /b 1
           cmake --build mka-tools --parallel 2
