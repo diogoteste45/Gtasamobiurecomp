@@ -93,11 +93,14 @@ jobs:
           ref: 2e346bcad9109b795b126ebcc558f036eeb35344
           persist-credentials: false
       - name: Build vendored TGP482 recompiler and symbol scanner
-        shell: cmd
+        shell: pwsh
         run: |
-          set "VSROOT="
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
-          if not defined VSROOT exit /b 1
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $env:VSROOT = & $vswhere -latest -version '[17.0,18.0)' -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $env:VSROOT) { throw "Visual Studio 2022 not found" }
+          $script = Join-Path $env:RUNNER_TEMP 'mka-build.cmd'
+          @'
+          @echo off
           call "%VSROOT%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64
           if errorlevel 1 exit /b 1
           clang-cl --version
@@ -105,6 +108,10 @@ jobs:
           cmake -S tools -B mka-tools -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
           if errorlevel 1 exit /b 1
           cmake --build mka-tools --parallel 2
+          exit /b %errorlevel%
+          '@ | Set-Content -Encoding ascii $script
+          & cmd.exe /d /c $script
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: mka-recompiler-windows
