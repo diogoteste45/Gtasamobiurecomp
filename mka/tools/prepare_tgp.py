@@ -36,7 +36,8 @@ def main():
     if any((parent / ".git").exists() for parent in (work, *work.parents)):
         p.error("keep generated game material outside Git repositories")
     work.mkdir(parents=True, exist_ok=False)
-    cfg = work / "game.toml"
+    (work / "config").mkdir()
+    cfg = work / "config" / "game.toml"
     with (work / "symbols.log").open("w", encoding="utf-8") as log:
         subprocess.run([str(scanner), str(xbe), str(sdk / "xdk"), "--out", str(cfg)],
                        cwd=work, stdout=log, stderr=subprocess.STDOUT, check=True)
@@ -52,9 +53,13 @@ def main():
             print("  unresolved:", key)
     print("Config:", cfg)
     if a.generate:
+        output = work / "generated" / "game"
         with (work / "recomp.log").open("w", encoding="utf-8") as log:
-            subprocess.run([str(recompiler), str(cfg), "--xdk", str(sdk / "xdk")],
+            subprocess.run([str(recompiler), str(cfg), str(xbe), str(output), "--xdk", str(sdk / "xdk")],
                            cwd=work, stdout=log, stderr=subprocess.STDOUT, check=True)
+        if not (output / "x86_func_mapping.cpp").is_file():
+            raise SystemExit("Recompiler did not produce the function mapping")
+        print("Generated:", output)
         print("Generation finished; inspect recomp.log. This does not validate gameplay.")
     return 0
 
