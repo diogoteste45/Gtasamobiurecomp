@@ -41,15 +41,68 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: 0diax/diax-mkarmageddon
           ref: f70358e05cf5f94915a06c3e373158d038526978
+          path: upstream-diax
           persist-credentials: false
+      - run: python3 mka/tools/patch_posix_android.py upstream-diax
       - name: Cross compile actual upstream POSIX runtime primitives
         shell: bash
         run: |
           set -euo pipefail
           sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
           ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-          cmake -S xboxrecomp/src/platform -B mka-platform -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DCMAKE_BUILD_TYPE=Release
+          cmake -S upstream-diax/xboxrecomp/src/platform -B mka-platform -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DCMAKE_BUILD_TYPE=Release
           cmake --build mka-platform --parallel 2
+  android-shader:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: RanggaCasper/ShaolinMonks-Android
+          ref: 2e346bcad9109b795b126ebcc558f036eeb35344
+          path: upstream-shaolin
+          persist-credentials: false
+      - name: Test actual shader compiler on Linux
+        run: |
+          cmake -S mka/reuse -B shader-host -DMKA_HOST_SOURCE="$PWD/upstream-shaolin" -DCMAKE_BUILD_TYPE=Release
+          cmake --build shader-host --parallel 2
+          ctest --test-dir shader-host --output-on-failure
+      - name: Build same shader compiler for Android ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          cmake -S mka/reuse -B shader-android -DMKA_HOST_SOURCE="$PWD/upstream-shaolin" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DCMAKE_BUILD_TYPE=Release
+          cmake --build shader-android --parallel 2
+          file shader-android/mka-shader-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-shader-test-arm64
+          path: shader-android/mka-shader-test
+  xbe-recompiler:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: RanggaCasper/ShaolinMonks-Android
+          ref: 2e346bcad9109b795b126ebcc558f036eeb35344
+          persist-credentials: false
+      - name: Build vendored TGP482 recompiler and symbol scanner
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=amd64
+          cmake -S tools -B mka-tools -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
+          if errorlevel 1 exit /b 1
+          cmake --build mka-tools --parallel 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-recompiler-windows
+          path: |
+            mka-tools/xbe_symbols.exe
+            mka-tools/xbe_recomp.exe
+          if-no-files-found: error
