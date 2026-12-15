@@ -4,6 +4,7 @@ Run only in a disposable local checkout outside your published repository.
 No game data or generated code is copied or uploaded by this script.
 """
 import argparse
+from patch_direct_folder import patch as patch_direct_folder
 import hashlib
 import re
 import shutil
@@ -134,6 +135,9 @@ def main():
         "Port by Rangga Casper", "Experimental MKA port; Android host by Rangga Casper"))
     edit(out / "sdk/runtime/app/app.h", lambda s: s.replace(
         "uint32_t render_percent = 100;", "uint32_t render_percent = 50;"))
+    edit(out / "native/main.cpp", lambda s: s.replace("kFirstRunRenderPercent = 67", "kFirstRunRenderPercent = 50"))
+    edit(out / "native/touch.cpp", lambda s: s.replace("if (logx::kVerbose && !k.repeat && vk == VK_F9) DumpGuest();", "// game-specific memory dump disabled"))
+    patch_direct_folder(out)
     print("Staged host:", out)
     print("Experimental build command (from staged folder):")
     print(f'gradlew.bat assembleDebug "-PxbeGenerated={gen}" "-PxbeImage={xbe}"')
