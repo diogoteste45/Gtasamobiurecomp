@@ -87,6 +87,38 @@ jobs:
             shader-android/mka-shader-test
             shader-android/libmka-vulkan-backend.a
           if-no-files-found: error
+      - name: Bundle native dependencies for local link
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build shader-android --target SDL3-shared --parallel 2
+          dest="$RUNNER_TEMP/mka-link-deps"
+          mkdir -p "$dest/lib" "$dest/include" "$dest/src"
+          cp -a shader-android/_deps/sdl-src/include/SDL3 "$dest/include/"
+          cp -a shader-android/_deps/tomlplusplus-src/include/toml++ "$dest/include/"
+          cp -a shader-android/_deps/imgui-src "$dest/src/imgui"
+          find "$dest/src/imgui" -name .git -type d -prune -exec rm -rf {} +
+          find shader-android/_deps -type f -name 'libSDL3.so' -exec cp {} "$dest/lib/" \;
+          test -f "$dest/lib/libSDL3.so"
+          find shader-android/_deps/glslang-build -type f -name '*.a' -exec cp {} "$dest/lib/" \;
+          test -f "$dest/lib/libglslang.a"
+          cp shader-android/libmka_shader.a "$dest/lib/"
+          cp shader-android/libmka-vulkan-backend.a "$dest/lib/"
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          builtins="$(find "$ndk/toolchains/llvm/prebuilt/linux-x86_64/lib/clang" -name libclang_rt.builtins-aarch64-android.a -print -quit)"
+          test -f "$builtins"
+          cp "$builtins" "$dest/lib/"
+          for item in sdl glslang tomlplusplus; do
+            mkdir -p "$dest/licenses/$item"
+            find "shader-android/_deps/$item-src" -maxdepth 1 -iname 'license*' -type f -exec cp {} "$dest/licenses/$item/" \;
+          done
+          tar -czf "$RUNNER_TEMP/mka-link-deps.tar.gz" -C "$RUNNER_TEMP" mka-link-deps
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-link-deps-arm64
+          path: ${{ runner.temp }}/mka-link-deps.tar.gz
+          if-no-files-found: error
   xbe-recompiler:
     runs-on: windows-2022
     steps:
