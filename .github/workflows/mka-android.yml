@@ -148,3 +148,41 @@ jobs:
           name: mka-recompiler-linux
           path: mka-linux-tools.tar.gz
           if-no-files-found: error
+  local-android-inputs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: RanggaCasper/ShaolinMonks-Android
+          ref: 2e346bcad9109b795b126ebcc558f036eeb35344
+          persist-credentials: false
+      - name: Archive open-source Android host and SDK (no game data)
+        run: |
+          git archive --format=tar.gz --prefix=shaolin-host/ HEAD -o "$RUNNER_TEMP/mka-android-host.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-android-host-source
+          path: ${{ runner.temp }}/mka-android-host.tar.gz
+          if-no-files-found: error
+      - name: Package ARM64 Android sysroot headers for offline private compilation
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64"
+          test -x "$tc/bin/clang++"
+          test -d "$tc/sysroot/usr/lib/aarch64-linux-android"
+          mkdir -p "$RUNNER_TEMP/ndk-arm64/sysroot/usr"
+          cp -a "$tc/sysroot/usr/include" "$RUNNER_TEMP/ndk-arm64/sysroot/usr/"
+          mkdir -p "$RUNNER_TEMP/ndk-arm64/sysroot/usr/lib"
+          cp -a "$tc/sysroot/usr/lib/aarch64-linux-android" "$RUNNER_TEMP/ndk-arm64/sysroot/usr/lib/"
+          cp "$ndk/source.properties" "$RUNNER_TEMP/ndk-arm64/"
+          if [ -f "$ndk/NOTICE" ]; then cp "$ndk/NOTICE" "$RUNNER_TEMP/ndk-arm64/"; fi
+          if [ -f "$ndk/LICENSE" ]; then cp "$ndk/LICENSE" "$RUNNER_TEMP/ndk-arm64/"; fi
+          tar -czf "$RUNNER_TEMP/mka-arm64-sysroot.tar.gz" -C "$RUNNER_TEMP" ndk-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-arm64-sysroot
+          path: ${{ runner.temp }}/mka-arm64-sysroot.tar.gz
+          if-no-files-found: error
