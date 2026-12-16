@@ -265,3 +265,60 @@ jobs:
           name: mka-package-template-NOT-A-GAME
           path: ${{ runner.temp }}/mka-package-tools.tar.gz
           if-no-files-found: error
+
+  combat-hud-compile:
+    # A compile-only regression check; this is not a game APK.
+    needs: [android-shader, local-android-inputs]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mka-android-host-source
+          path: hud-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: mka-link-deps-arm64
+          path: hud-input
+      - name: Prepare pinned host and synthetic artwork
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf hud-input/mka-android-host.tar.gz -C hud-input
+          tar -xzf hud-input/mka-link-deps.tar.gz -C hud-input
+          python3 -m venv hud-venv
+          hud-venv/bin/pip install 'Pillow==11.3.0'
+          hud-venv/bin/python -c 'from PIL import Image; Image.new("RGBA",(1846,852),(140,35,20,255)).save("hud-input/fixture.png")'
+          hud-venv/bin/python mka/tools/patch_combat_hud.py hud-input/shaolin-host hud-input/fixture.png
+      - name: Compile real touch code to Android ARM64 object
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:?Android SDK missing}}"
+          ndk="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          cxx="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++"
+          root="$PWD/hud-input/shaolin-host"
+          deps="$PWD/hud-input/mka-link-deps"
+          mkdir -p hud-objects
+          "$cxx" -std=c++20 -O2 -fPIC -fno-strict-aliasing -fsigned-char \
+            -I"$root/native/compat" -I"$root/sdk/harness/compat" -I"$root/native" \
+            -I"$root/src" -I"$root/sdk/runtime" -I"$deps/include" -I"$deps/src/imgui" \
+            -include "$root/native/compat/crt.h" -c "$root/native/touch.cpp" -o hud-objects/touch.o
+          file hud-objects/touch.o
+          # Verify the edited main translation unit too, with synthetic headers
+          # for private generated constants. Never link these stubs into a game.
+          printf '#pragma once\n#define BUILD_COMMIT "hud-compile-only"\n' > hud-objects/build_info.h
+          printf '#pragma once\n#define IMAGE_XBE "fixture.xbe"\n' > hud-objects/image_symbols.h
+          "$cxx" -std=c++20 -O2 -fPIC -fno-strict-aliasing -fsigned-char \
+            -I"$root/native/compat" -I"$root/sdk/harness/compat" -I"$root/native" \
+            -I"$root/src" -I"$root/sdk/runtime" -I"$deps/include" -I"$deps/src/imgui" \
+            -I"$PWD/hud-objects" -include "$root/native/compat/crt.h" \
+            -c "$root/native/main.cpp" -o hud-objects/main.o
+          file hud-objects/main.o
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mka-combat-hud-objects-NOT-AN-APK
+          path: |
+            hud-objects/touch.o
+            hud-objects/main.o
+          if-no-files-found: error
