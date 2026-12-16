@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Opt-in combat HUD prototype for the pinned Android host. Requires Pillow.
+Use a local copy of the approved 1846x852 HUD concept. Only five button
+sprites are extracted; no background, character models or health bars.
+Do not apply to a later native tree without reviewing the integration.
+"""
+import argparse
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+def replace(s, old, new):
+    if s.count(old) != 1:
+        raise ValueError("Unexpected host source: " + old[:90])
+    return s.replace(old, new, 1)
+
+# coordinates in the approved reference, normalized by its displayed size
+CROPS = [(1470,680,106), (1627,520,106), (1322,520,105),
+         (1470,365,104), (1470,49,46)]
+SIZE = 128
+
+def make_header(ref):
+    im = Image.open(ref).convert("RGBA")
+    if abs(im.width/im.height - 1802/832) > .025:
+        raise ValueError("Use the approved wide HUD reference, without cropping")
+    pixels = []
+    for x,y,r in CROPS:
+        box = (round((x-r)*im.width/1802), round((y-r)*im.height/832),
+               round((x+r)*im.width/1802), round((y+r)*im.height/832))
+        sprite = im.crop(box).resize((SIZE,SIZE),Image.Resampling.LANCZOS)
+        mask = Image.new("L",(SIZE*4,SIZE*4))
+        ImageDraw.Draw(mask).ellipse((1,1,SIZE*4-2,SIZE*4-2),fill=255)
+        sprite.putalpha(mask.resize((SIZE,SIZE),Image.Resampling.LANCZOS))
+        pixels.append(sprite.tobytes())
+    data = ",\n".join("{"+",".join(map(str,b))+"}" for b in pixels)
+    return """#pragma once
+#include <imgui.h>
+#include <cstring>
+namespace mka_hud {
+inline constexpr int size = 128;
+inline const unsigned char pixels[5][size*size*4] = {
+""" + data + """
+};
+inline int slots[5] = {-1,-1,-1,-1,-1};
+inline void Init() {
+    auto* atlas=ImGui::GetIO().Fonts;
+    for (int i=0;i<5;++i) slots[i]=atlas->AddCustomRectRegular(size,size);
+    unsigned char* dst=nullptr; int w=0,h=0;
+    atlas->GetTexDataAsRGBA32(&dst,&w,&h);
+    for (int i=0;i<5;++i) {
+        const auto* rect=atlas->GetCustomRectByIndex(slots[i]);
+        if (!dst || !rect || !rect->IsPacked()) continue;
+        for (int y=0;y<size;++y)
+            std::memcpy(dst+4*((rect->Y+y)*w+rect->X),pixels[i]+y*size*4,size*4);
+    }
+}
+inline bool Sprite(ImDrawList* dl,int i,ImVec2 c,float r,ImU32 tint) {
+    auto* atlas=ImGui::GetIO().Fonts;
+    if (i<0 || i>=5 || slots[i]<0 || !atlas->TexID) return false;
+    const auto* rect=atlas->GetCustomRectByIndex(slots[i]);
+    if (!rect || !rect->IsPacked()) return false;
+    ImVec2 a,b; atlas->CalcCustomRectUV(rect,&a,&b);
+    dl->AddImage(atlas->TexID,ImVec2(c.x-r,c.y-r),ImVec2(c.x+r,c.y+r),a,b,tint);
+    return true;
+}
+}
+"""
+
+LAYOUT = """constexpr Layout kMkaCombat = {{
+    {0.82f,0.83f,0.105f}, {0.91f,0.63f,0.105f}, {0.73f,0.63f,0.105f}, {0.82f,0.43f,0.105f},
+    {0.055f,0.06f,0.035f}, {0.055f,0.19f,0.035f},
+    {0.945f,0.06f,0.035f}, {0.945f,0.19f,0.035f},
+    {0.88f,0.055f,0.032f}, {0.435f,0.92f,0.035f,true}, {0.81f,0.055f,0.043f},
+    {0.115f,0.36f,0.05f,true}, {0.115f,0.58f,0.05f,true}, {0.065f,0.47f,0.05f,true}, {0.165f,0.47f,0.05f,true},
+    {0.74f,0.32f,0.045f,true},
+    {0.66f,0.30f,0.05f,true}, {0.66f,0.47f,0.05f,true}, {0.66f,0.64f,0.05f,true}, {0.73f,0.20f,0.05f,true},
+    {0.13f,0.76f,0.145f}, {0.74f,0.78f,0.12f,true},
+}};
+"""
+HELPERS = """
+// Visual animation only: guest input continues to update immediately.
+float MkaEase(float current, float goal) {
+    float dt=std::clamp(ImGui::GetIO().DeltaTime,0.0f,0.1f);
+    return goal+(current-goal)*std::exp(-20.0f*dt);
+}
+void MkaRing(ImDrawList* dl,ImVec2 c,float r,bool on) {
+    dl->AddCircleFilled(c,r,Fade(52,6,3,225),48);
+    dl->AddCircleFilled(c,r*.86f,Fade(25,5,4,225),48);
+    dl->AddCircle(c,r*.96f,Fade(255,190,90,255),48,r*.055f);
+    dl->AddCircle(c,r*.88f,Fade(255,48,12,on?255:170),48,r*.025f);
+}
+bool MkaCombatPreset() { return g_preset==0; }
+"""
+STICK = """
+    if (MkaCombatPreset()) {
+        if (stick!=kStick) return;
+        float r=Radius(stick);
+        ImVec2 c(g_layout[stick].x*Width(),g_layout[stick].y*Height());
+        for (const Finger& f:g_fingers)
+            if (f.role==Role::Stick && !g_editing) c=ImVec2(f.x0,f.y0);
+        static float sx=0,sy=0;
+        sx=MkaEase(sx,g_stick_x); sy=MkaEase(sy,g_stick_y);
+        ImVec2 knob(c.x+sx*r*.57f,c.y-sy*r*.57f);
+        MkaRing(dl,c,r,false);
+        MkaRing(dl,knob,r*.34f,false);
+        mka_hud::Sprite(dl,4,knob,r*.30f,Fade(255,255,255,255));
+        return;
+    }
+"""
+CONTROL = """
+    if (MkaCombatPreset()) {
+        static float anim[kButtonCount]={};
+        anim[i]=MkaEase(anim[i],on?1.0f:0.0f);
+        float scale=1.0f-.12f*anim[i];
+        hh*=scale; hw*=scale;
+        ImVec2 c(cx,cy);
+        if (i<4 || i==10) {
+            int sprite=i==10?4:int(i);
+            int bright=255-int(anim[i]*48.0f);
+            if (!mka_hud::Sprite(dl,sprite,c,hh,Fade(bright,bright,bright,255)))
+                MkaRing(dl,c,hh,on);
+            if (anim[i]>.02f) dl->AddCircle(c,hh,Fade(255,215,100,int(anim[i]*200)),48,hh*.04f);
+        } else if (i==8) {
+            MkaRing(dl,c,hh,on);
+            for (float x : {-0.18f,0.18f}) {
+                dl->AddRectFilled(ImVec2(cx+(x-.07f)*hh,cy-hh*.37f),
+                                  ImVec2(cx+(x+.07f)*hh,cy+hh*.37f),
+                                  Fade(255,237,196,255),hh*.035f);
+            }
+        } else if (i>=4 && i<=7) {
+            const char* labels[]={"LB","LT","RB","RT"};
+            ImVec2 a(cx-hw,cy-hh),b(cx+hw,cy+hh);
+            dl->AddRectFilled(a,b,Fade(40,6,4,240),hh);
+            dl->AddRect(a,b,Fade(255,190,85,255),hh,0,std::max(1.0f,hh*.09f));
+            dl->AddRect(ImVec2(a.x+hh*.10f,a.y+hh*.10f),
+                        ImVec2(b.x-hh*.10f,b.y-hh*.10f),
+                        Fade(255,70,16,on?255:160),hh*.85f,0,hh*.04f);
+            CentredText(dl,c,hh*1.06f,Fade(255,237,196,255),labels[i-4]);
+        }
+        return;
+    }
+"""
+def apply(root, reference):
+    touch=root/"native/touch.cpp"; main=root/"native/main.cpp"
+    s=touch.read_text(); m=main.read_text()
+    s=replace(s,"#include <imgui.h>",'#include <imgui.h>\n#include "mka_hud_sprites.h"')
+    m=replace(m,"#include <imgui.h>",'#include <imgui.h>\n#include "mka_hud_sprites.h"')
+    m=replace(m,'io.BackendPlatformName = "android_sdl3";','io.BackendPlatformName = "android_sdl3";\n    mka_hud::Init();')
+    s=replace(s,'constexpr Preset kPresets[] = {{"default", "STANDARD", &kStandard},',
+        LAYOUT+'constexpr Preset kPresets[] = {{"mka_combat", "MKA COMBAT", &kMkaCombat},\n'
+        '                               {"default", "STANDARD", &kStandard},')
+    s=replace(s,"Layout g_layout = kStandard;","Layout g_layout = kMkaCombat;")
+    s=replace(s,"Layout g_before = kStandard;","Layout g_before = kMkaCombat;")
+    s=replace(s,"bool g_fixed_sticks = false;","bool g_fixed_sticks = true;")
+    s=replace(s,'t["preset"].value_or(std::string("default"))','t["preset"].value_or(std::string("mka_combat"))')
+    s=replace(s,'t["stick_mode"].value_or(std::string("floating"))','t["stick_mode"].value_or(std::string(g_preset==0?"fixed":"floating"))')
+    # Restrict both rendering and hit testing; legacy presets and guest indices remain unchanged.
+    s=replace(s,"bool ButtonShown(size_t i) {\n    const Button& b = kButtons[i];",
+        "bool ButtonShown(size_t i) {\n    const Button& b = kButtons[i];\n"
+        "    if (g_preset==0 && (i==9 || i>=11)) return false;")
+    s=replace(s,"void DrawStick(ImDrawList* dl, float th, size_t stick) {",
+        HELPERS+"\nvoid DrawStick(ImDrawList* dl, float th, size_t stick) {"+STICK)
+    s=replace(s,"    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in",
+        CONTROL+"\n    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in")
+    # Generate before writing any source files.
+    h=make_header(reference)
+    (root/"native/mka_hud_sprites.h").write_text(h)
+    touch.write_text(s); main.write_text(m)
+    print("Combat HUD source patched; rebuild native library. Motor mode integration still required.")
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("root",type=Path)
+    p.add_argument("reference",type=Path)
+    a=p.parse_args()
+    apply(a.root,a.reference)
