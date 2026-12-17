@@ -23,6 +23,12 @@ class ContextPolicyTest(unittest.TestCase):
         self.assertLess(rb[1], rt[1])
         self.assertIn('{"RB","LB","LT","RT"}', CONTROL)
 
+    def test_centered_settings_and_face_badges(self):
+        places = re.findall(r"\{\s*([\d.]+)f,\s*([\d.]+)f,\s*([\d.]+)f", LAYOUT)
+        self.assertEqual(float(places[10][0]), 0.5)
+        self.assertIn('face[]={"A","B","X","Y"}', CONTROL)
+        self.assertIn("cy-hh-r*.70f", CONTROL)
+
     def test_phone_locale(self):
         self.assertEqual(PT["SETTINGS"], "Configurações")
         with tempfile.TemporaryDirectory() as directory:
