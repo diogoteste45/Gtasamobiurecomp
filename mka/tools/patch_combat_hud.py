@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Opt-in combat HUD prototype for the pinned Android host. Requires Pillow.
-Use a local copy of the approved 1846x852 HUD concept. Only five button
+Use a local copy of the approved 1846x852 HUD concept.
+The host must report an explicit active match; unknown, menu and other screens
+keep the original control layout. The editor can preview the custom layout. Only five button
 sprites are extracted; no background, character models or health bars.
 Do not apply to a later native tree without reviewing the integration.
 """
@@ -88,7 +90,7 @@ void MkaRing(ImDrawList* dl,ImVec2 c,float r,bool on) {
     dl->AddCircle(c,r*.96f,Fade(255,190,90,255),48,r*.055f);
     dl->AddCircle(c,r*.88f,Fade(255,48,12,on?255:170),48,r*.025f);
 }
-bool MkaCombatPreset() { return g_preset==0; }
+bool MkaCombatPreset() { return UseCustomCombatHud(); }
 """
 STICK = """
     if (MkaCombatPreset()) {
@@ -139,6 +141,82 @@ CONTROL = """
         return;
     }
 """
+CONTEXT_HEADER = """#pragma once
+namespace touch {
+namespace control_context {
+// The application, not the HUD, owns the real screen state.
+constexpr bool UseCustom(bool selected, bool match, bool menu, bool editor) noexcept {
+    return selected && (editor || (match && !menu));
+}
+}
+// Call on an actual match start/end or scene transition. False is the default.
+// Never infer a match merely from a visible HUD or a running engine.
+void SetMatchControlsActive(bool active);
+}
+"""
+
+CONTEXT_STATE = """
+// Both rendering and touch hit testing must use the same effective layout.
+bool g_match_controls_active = false; // protected by g_lock
+bool UseCustomCombatHud() {
+    return control_context::UseCustom(g_preset == 0, g_match_controls_active,
+                                      input::g_menu || app::MenuOpen(), g_editing);
+}
+const Layout& VisibleLayout() {
+    return g_preset == 0 && !UseCustomCombatHud() ? kStandard : g_layout;
+}
+bool VisibleFixedSticks() {
+    return g_preset == 0 && !UseCustomCombatHud() ? false : g_fixed_sticks;
+}
+"""
+
+CONTEXT_SWITCH = """
+void SetMatchControlsActive(bool active) {
+    std::lock_guard lock(g_lock);
+    if (g_match_controls_active == active) return;
+    g_match_controls_active = active;
+    // Cancel old touches rather than transferring a held button to a new layout.
+    g_fingers.clear();
+    g_cursor_down = false;
+    g_cursor_tap_until = 0;
+    g_back_until = 0;
+    Recount();
+}
+"""
+
+def gate_context(s):
+    s = replace(s, '#include "mka_hud_sprites.h"',
+                '#include "mka_hud_sprites.h"\n#include "touch_control_context.h"')
+    s = replace(s, 'int g_selected = -1;', 'int g_selected = -1;\n'+CONTEXT_STATE)
+    s = replace(s, 'bool OnEvent(const SDL_Event& e) {', CONTEXT_SWITCH+'\nbool OnEvent(const SDL_Event& e) {')
+    s = replace(s, 'if (g_preset==0 && (i==9 || i>=11)) return false;',
+                'if (UseCustomCombatHud() && (i==9 || i>=11)) return false;')
+    # Change runtime reads only; editing, storing and restoring the user's layout
+    # continue to reference g_layout. Classic fallback is never written to disk.
+    replacements = [
+        ('if (g_layout[i].hidden) return false;', 'if (VisibleLayout()[i].hidden) return false;'),
+        ('cx = g_layout[i].x * Width();', 'cx = VisibleLayout()[i].x * Width();'),
+        ('cy = g_layout[i].y * Height();', 'cy = VisibleLayout()[i].y * Height();'),
+        ('return g_layout[i].r * g_scale * Height();', 'return VisibleLayout()[i].r * g_scale * Height();'),
+        ('cx = g_layout[kStick].x * w', 'cx = VisibleLayout()[kStick].x * w'),
+        ('if (g_layout[kStick].x <= 0.5f)', 'if (VisibleLayout()[kStick].x <= 0.5f)'),
+        ('if (g_layout[s].hidden) continue;', 'if (VisibleLayout()[s].hidden) continue;'),
+        ('float cx = g_layout[s].x * Width(), cy = g_layout[s].y * Height(), r = Radius(s) * kFixedReach;',
+         'float cx = VisibleLayout()[s].x * Width(), cy = VisibleLayout()[s].y * Height(), r = Radius(s) * kFixedReach;'),
+        ('} else if (g_fixed_sticks) {', '} else if (VisibleFixedSticks()) {'),
+        ('f.x0 = g_layout[s].x * Width();', 'f.x0 = VisibleLayout()[s].x * Width();'),
+        ('f.y0 = g_layout[s].y * Height();', 'f.y0 = VisibleLayout()[s].y * Height();'),
+        ('f.role = g_layout[kRStick].hidden ? Role::None : Role::Look;',
+         'f.role = VisibleLayout()[kRStick].hidden ? Role::None : Role::Look;'),
+        ('bool hidden = g_layout[stick].hidden;', 'bool hidden = VisibleLayout()[stick].hidden;'),
+        ('ImVec2 at(g_layout[stick].x * Width(), g_layout[stick].y * Height());',
+         'ImVec2 at(VisibleLayout()[stick].x * Width(), VisibleLayout()[stick].y * Height());'),
+        ('bool hidden = g_layout[i].hidden;', 'bool hidden = VisibleLayout()[i].hidden;'),
+    ]
+    for old, new in replacements:
+        s = replace(s, old, new)
+    return s
+
 def apply(root, reference):
     touch=root/"native/touch.cpp"; main=root/"native/main.cpp"
     s=touch.read_text(); m=main.read_text()
@@ -161,11 +239,13 @@ def apply(root, reference):
         HELPERS+"\nvoid DrawStick(ImDrawList* dl, float th, size_t stick) {"+STICK)
     s=replace(s,"    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in",
         CONTROL+"\n    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in")
+    s=gate_context(s)
     # Generate before writing any source files.
     h=make_header(reference)
     (root/"native/mka_hud_sprites.h").write_text(h)
+    (root/"native/touch_control_context.h").write_text(CONTEXT_HEADER)
     touch.write_text(s); main.write_text(m)
-    print("Combat HUD source patched; rebuild native library. Motor mode integration still required.")
+    print("Context-gated HUD source patched. Real match state integration is still required; default is classic.")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
@@ -173,3 +253,4 @@ if __name__=="__main__":
     p.add_argument("reference",type=Path)
     a=p.parse_args()
     apply(a.root,a.reference)
+
