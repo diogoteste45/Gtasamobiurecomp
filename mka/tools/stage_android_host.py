@@ -139,6 +139,8 @@ def main():
     edit(out / "native/main.cpp", lambda s: s.replace("kFirstRunRenderPercent = 67", "kFirstRunRenderPercent = 50"))
     edit(out / "native/touch.cpp", lambda s: s.replace("if (logx::kVerbose && !k.repeat && vk == VK_F9) DumpGuest();", "// game-specific memory dump disabled"))
     patch_direct_folder(out)
+    from patch_android_locale import apply as patch_android_locale
+    patch_android_locale(out)
     if a.hud_reference:
         from patch_combat_hud import apply as patch_combat_hud
         patch_combat_hud(out, a.hud_reference.resolve())
