@@ -71,7 +71,7 @@ LAYOUT = """constexpr Layout kMkaCombat = {{
     {0.82f,0.83f,0.105f}, {0.91f,0.63f,0.105f}, {0.73f,0.63f,0.105f}, {0.82f,0.43f,0.105f},
     {0.945f,0.06f,0.035f}, {0.055f,0.06f,0.035f},
     {0.055f,0.19f,0.035f}, {0.945f,0.19f,0.035f},
-    {0.88f,0.055f,0.032f}, {0.435f,0.92f,0.035f,true}, {0.81f,0.055f,0.043f},
+    {0.88f,0.055f,0.032f}, {0.435f,0.92f,0.035f,true}, {0.50f,0.055f,0.043f},
     {0.115f,0.36f,0.05f,true}, {0.115f,0.58f,0.05f,true}, {0.065f,0.47f,0.05f,true}, {0.165f,0.47f,0.05f,true},
     {0.74f,0.32f,0.045f,true},
     {0.66f,0.30f,0.05f,true}, {0.66f,0.47f,0.05f,true}, {0.66f,0.64f,0.05f,true}, {0.73f,0.20f,0.05f,true},
@@ -121,6 +121,17 @@ CONTROL = """
             if (!mka_hud::Sprite(dl,sprite,c,hh,Fade(bright,bright,bright,255)))
                 MkaRing(dl,c,hh,on);
             if (anim[i]>.02f) dl->AddCircle(c,hh,Fade(255,215,100,int(anim[i]*200)),48,hh*.04f);
+            // Small visual-only prompt above the four action buttons.
+            // Face-button order is A, B, X, Y; never alter their hit boxes.
+            if (i<4) {
+                const char* face[]={"A","B","X","Y"};
+                const int rgb[4][3]={{98,206,95},{237,92,82},{94,163,235},{249,205,70}};
+                const float r=hh*.255f;
+                const ImVec2 badge(cx,cy-hh-r*.70f);
+                dl->AddCircleFilled(badge,r,Fade(22,19,17,245),32);
+                dl->AddCircle(badge,r,Fade(rgb[i][0],rgb[i][1],rgb[i][2],255),32,std::max(1.0f,r*.14f));
+                CentredText(dl,badge,r*1.25f,Fade(255,245,230,255),face[i]);
+            }
         } else if (i==8) {
             MkaRing(dl,c,hh,on);
             for (float x : {-0.18f,0.18f}) {
@@ -242,7 +253,7 @@ def apply(root, reference):
         CONTROL+"\n    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in")
     # Migrate legacy v3 custom layouts by displayed shoulder identity; classic
     # presets retain their own coordinates. No change to the pad's input bits.
-    s=replace(s,"constexpr int64_t kLayoutVersion = 3;","constexpr int64_t kLayoutVersion = 4;")
+    s=replace(s,"constexpr int64_t kLayoutVersion = 3;","constexpr int64_t kLayoutVersion = 5;")
     s=replace(s,'if (t["version"].value_or(int64_t(1)) < kLayoutVersion) return;',
         'const auto saved_version = t["version"].value_or(int64_t(1));\n        if (saved_version < 3) return;')
     s=replace(s,'            pl.hidden = (*p)["hidden"].value_or(false) && Hideable(int(i));\n        }',
@@ -258,6 +269,11 @@ def apply(root, reference):
             } else {
                 for (size_t i=4; i<=7; ++i) g_layout[i]=kMkaCombat[i];
             }
+        }
+        if (saved_version < 5 && g_preset == 0) {
+            // Move the settings control (not the joystick emblem) to top centre.
+            g_layout[10].x = kMkaCombat[10].x;
+            g_layout[10].y = kMkaCombat[10].y;
         }''')
     s=gate_context(s)
     # Generate before writing any source files.
