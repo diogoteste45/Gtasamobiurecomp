@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Opt-in combat HUD prototype for the pinned Android host. Requires Pillow.
 Use a local copy of the approved 1846x852 HUD concept.
-The host must report an explicit active match; unknown, menu and other screens
-keep the original control layout. The editor can preview the custom layout. Only five button
+Infer mode from successful asset opens. The initial layout is classic.
+This is a heuristic, not an authoritative round-state signal. The editor can preview the custom layout. Only five button
 sprites are extracted; no background, character models or health bars.
 Do not apply to a later native tree without reviewing the integration.
 """
@@ -153,7 +153,43 @@ CONTROL = """
         return;
     }
 """
-CONTEXT_HEADER = """#pragma once
+CONTEXT_HEADER = r"""#pragma once
+#include <atomic>
+#include <string_view>
+namespace touch::scene {
+enum class Mode { Menu, Preparing, Combat, Motor };
+inline std::atomic<Mode> requested{Mode::Menu};
+inline bool Begins(std::string_view name, std::string_view prefix) {
+    return name.substr(0, prefix.size()) == prefix;
+}
+inline Mode Next(Mode prior, std::string_view path) {
+    const auto slash = path.find_last_of("/\\");
+    if (slash != std::string_view::npos) path.remove_prefix(slash + 1);
+    if (path.empty() || path.size() > 128) return prior;
+    char lower[128];
+    for (std::size_t i=0; i<path.size(); ++i) {
+        const char c=path[i];
+        lower[i]=(c>='A' && c<='Z') ? char(c-'A'+'a') : c;
+    }
+    const std::string_view name(lower,path.size());
+    if (name=="pselart.ssf" || name=="attract.ssf" || name=="ladder.ssf" ||
+        name=="shell_music.mbx" || name=="shell.mbx" || name=="titlew.sfd" ||
+        name=="openingw.sfd" || name=="music_one_player_path.mbx") return Mode::Menu;
+    if (Begins(name,"kart_track_") || name=="motor_engines.mbx") return Mode::Motor;
+    if (Begins(name,"fighter_") && name.size()>12 && name.substr(name.size()-4)==".mbx")
+        return prior==Mode::Combat ? prior : Mode::Preparing;
+    if (prior==Mode::Preparing && Begins(name,"bg_") && name.size()>7 &&
+        name.substr(name.size()-4)==".mbx") return Mode::Combat;
+    return prior;
+}
+inline void Opened(std::string_view path) {
+    auto previous=requested.load();
+    for (;;) {
+        const auto next=Next(previous,path);
+        if (next==previous || requested.compare_exchange_weak(previous,next)) return;
+    }
+}
+}
 namespace touch {
 namespace control_context {
 // The application, not the HUD, owns the real screen state.
@@ -169,15 +205,28 @@ void SetMatchControlsActive(bool active);
 
 CONTEXT_STATE = """
 // Both rendering and touch hit testing must use the same effective layout.
-bool g_match_controls_active = false; // protected by g_lock
+scene::Mode g_scene = scene::Mode::Menu; // protected by g_lock
+constexpr Layout MotorLayout() {
+    Layout l=kStandard;
+    l[6]={.65f,.84f,.065f}; // LT
+    l[7]={.875f,.84f,.065f}; // RT
+    l[kStick]={.16f,.78f,.13f};
+    l[kRStick].hidden=true;
+    for (size_t i=11;i<=15;i++) l[i].hidden=true;
+    return l;
+}
+constexpr Layout kMotorLayout=MotorLayout();
+bool MotorControls() { return g_scene==scene::Mode::Motor && !g_editing && !app::MenuOpen(); }
 bool UseCustomCombatHud() {
-    return control_context::UseCustom(g_preset == 0, g_match_controls_active,
+    return control_context::UseCustom(g_preset == 0, g_scene==scene::Mode::Combat,
                                       input::g_menu || app::MenuOpen(), g_editing);
 }
 const Layout& VisibleLayout() {
+    if (MotorControls()) return kMotorLayout;
     return g_preset == 0 && !UseCustomCombatHud() ? kStandard : g_layout;
 }
 bool VisibleFixedSticks() {
+    if (MotorControls()) return true;
     return g_preset == 0 && !UseCustomCombatHud() ? false : g_fixed_sticks;
 }
 """
@@ -185,8 +234,16 @@ bool VisibleFixedSticks() {
 CONTEXT_SWITCH = """
 void SetMatchControlsActive(bool active) {
     std::lock_guard lock(g_lock);
-    if (g_match_controls_active == active) return;
-    g_match_controls_active = active;
+    scene::requested.store(active ? scene::Mode::Combat : scene::Mode::Menu);
+}
+// Apply on the UI thread, outside file IO locks. Only clear fingers on an actual change.
+void SyncHudScene() {
+    std::lock_guard lock(g_lock);
+    if (g_editing) return;
+    auto next=scene::requested.load();
+    if (next==scene::Mode::Preparing) next=scene::Mode::Menu;
+    if (g_scene==next) return;
+    g_scene=next;
     // Cancel old touches rather than transferring a held button to a new layout.
     g_fingers.clear();
     g_cursor_down = false;
@@ -203,6 +260,8 @@ def gate_context(s):
     s = replace(s, 'bool OnEvent(const SDL_Event& e) {', CONTEXT_SWITCH+'\nbool OnEvent(const SDL_Event& e) {')
     s = replace(s, 'if (g_preset==0 && (i==9 || i>=11)) return false;',
                 'if (UseCustomCombatHud() && (i==9 || i>=11)) return false;')
+    s = replace(s, 'void Pump() {\n    gyro::Pump();', 'void Pump() {\n    SyncHudScene();\n    gyro::Pump();')
+    s = replace(s, 'if (b.caption) {  // its move', 'if (b.caption && g_scene==scene::Mode::Combat) {  // its move')
     # Change runtime reads only; editing, storing and restoring the user's layout
     # continue to reference g_layout. Classic fallback is never written to disk.
     replacements = [
@@ -276,12 +335,19 @@ def apply(root, reference):
             g_layout[10].y = kMkaCombat[10].y;
         }''')
     s=gate_context(s)
+    files=root/"sdk/runtime/kernel/files.cpp"
+    source=files.read_text()
+    anchor='    LOG_FIRST(400, "open %s", name.c_str());'
+    if source.count(anchor)!=2:
+        raise ValueError("Expected both disc and folder successful-open paths")
+    source='#include "../../../native/touch_control_context.h"\n'+source.replace(
+        anchor,'    ::touch::scene::Opened(name);\n'+anchor)
     # Generate before writing any source files.
     h=make_header(reference)
     (root/"native/mka_hud_sprites.h").write_text(h)
     (root/"native/touch_control_context.h").write_text(CONTEXT_HEADER)
-    touch.write_text(s); main.write_text(m)
-    print("Context-gated HUD source patched. Real match state integration is still required; default is classic.")
+    touch.write_text(s); main.write_text(m); files.write_text(source)
+    print("Context-gated HUD source patched. Asset-based detection enabled for disc and folder. Default: classic.")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
@@ -289,4 +355,5 @@ if __name__=="__main__":
     p.add_argument("reference",type=Path)
     a=p.parse_args()
     apply(a.root,a.reference)
+
 
