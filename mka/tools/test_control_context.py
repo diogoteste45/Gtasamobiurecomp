@@ -63,7 +63,34 @@ static_assert( UseCustom(true, true, false, false));
 static_assert(!UseCustom(false, true, false, false));
 static_assert( UseCustom(true, false, true, true));
 static_assert(!UseCustom(false, false, true, true));
-int main() { return 0; }
+#include <cassert>
+int main() {
+    using namespace touch::scene;
+    Opened("screen_engine.ssf");
+    Opened("fightfx1.mbx");
+    assert(requested == Mode::Menu);
+    Opened("ART/KART_TRACK_example.ssf");
+    assert(requested == Mode::Motor);
+    Opened("screen_engine.ssf");
+    assert(requested == Mode::Motor);
+    Opened("shell_music.mbx");
+    assert(requested == Mode::Menu);
+    Opened("bg_preview.mbx");
+    assert(requested == Mode::Menu);
+    Opened("fighter_a.mbx");
+    assert(requested == Mode::Preparing);
+    Opened("fighter_b.mbx");
+    Opened("bg_stage.mbx");
+    assert(requested == Mode::Combat);
+    Opened("screen_engine.ssf");
+    assert(requested == Mode::Combat);
+    Opened("ladder.ssf");
+    assert(requested == Mode::Menu);
+    Opened("fighter_test.mbx");
+    Opened("pselart.ssf");
+    Opened("bg_preview.mbx");
+    assert(requested == Mode::Menu);
+}
 ''')
             exe = root / "context_test"
             subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17",
@@ -74,3 +101,4 @@ int main() { return 0; }
 
 if __name__ == "__main__":
     unittest.main()
+
