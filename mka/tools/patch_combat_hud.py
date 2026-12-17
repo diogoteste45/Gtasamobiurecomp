@@ -69,8 +69,8 @@ inline bool Sprite(ImDrawList* dl,int i,ImVec2 c,float r,ImU32 tint) {
 
 LAYOUT = """constexpr Layout kMkaCombat = {{
     {0.82f,0.83f,0.105f}, {0.91f,0.63f,0.105f}, {0.73f,0.63f,0.105f}, {0.82f,0.43f,0.105f},
-    {0.055f,0.06f,0.035f}, {0.055f,0.19f,0.035f},
-    {0.945f,0.06f,0.035f}, {0.945f,0.19f,0.035f},
+    {0.945f,0.06f,0.035f}, {0.055f,0.06f,0.035f},
+    {0.055f,0.19f,0.035f}, {0.945f,0.19f,0.035f},
     {0.88f,0.055f,0.032f}, {0.435f,0.92f,0.035f,true}, {0.81f,0.055f,0.043f},
     {0.115f,0.36f,0.05f,true}, {0.115f,0.58f,0.05f,true}, {0.065f,0.47f,0.05f,true}, {0.165f,0.47f,0.05f,true},
     {0.74f,0.32f,0.045f,true},
@@ -129,7 +129,8 @@ CONTROL = """
                                   Fade(255,237,196,255),hh*.035f);
             }
         } else if (i>=4 && i<=7) {
-            const char* labels[]={"LB","LT","RB","RT"};
+            // Host order: Black (RB), White (LB), LT, RT. Keep input indices unchanged.
+            const char* labels[]={"RB","LB","LT","RT"};
             ImVec2 a(cx-hw,cy-hh),b(cx+hw,cy+hh);
             dl->AddRectFilled(a,b,Fade(40,6,4,240),hh);
             dl->AddRect(a,b,Fade(255,190,85,255),hh,0,std::max(1.0f,hh*.09f));
@@ -239,6 +240,25 @@ def apply(root, reference):
         HELPERS+"\nvoid DrawStick(ImDrawList* dl, float th, size_t stick) {"+STICK)
     s=replace(s,"    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in",
         CONTROL+"\n    if (on) hw *= 0.9f, hh *= 0.9f;  // pressed in")
+    # Migrate legacy v3 custom layouts by displayed shoulder identity; classic
+    # presets retain their own coordinates. No change to the pad's input bits.
+    s=replace(s,"constexpr int64_t kLayoutVersion = 3;","constexpr int64_t kLayoutVersion = 4;")
+    s=replace(s,'if (t["version"].value_or(int64_t(1)) < kLayoutVersion) return;',
+        'const auto saved_version = t["version"].value_or(int64_t(1));\n        if (saved_version < 3) return;')
+    s=replace(s,'            pl.hidden = (*p)["hidden"].value_or(false) && Hideable(int(i));\n        }',
+        '''            pl.hidden = (*p)["hidden"].value_or(false) && Hideable(int(i));
+        }
+        if (saved_version == 3 && g_preset == 0) {
+            if (t["controls"]["black"].as_table() && t["controls"]["white"].as_table() &&
+                t["controls"]["lt"].as_table() && t["controls"]["rt"].as_table()) {
+                const Layout prior = g_layout;
+                g_layout[4] = prior[6]; // RB
+                g_layout[5] = prior[4]; // LB
+                g_layout[6] = prior[5]; // LT
+            } else {
+                for (size_t i=4; i<=7; ++i) g_layout[i]=kMkaCombat[i];
+            }
+        }''')
     s=gate_context(s)
     # Generate before writing any source files.
     h=make_header(reference)
