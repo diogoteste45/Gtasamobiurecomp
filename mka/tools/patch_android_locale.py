@@ -2,6 +2,7 @@
 """Use Android's preferred locale for the host settings UI, not game assets."""
 from pathlib import Path
 import argparse
+import re
 
 PT = {
 "RECOMP SETTINGS":"Configurações", "MOUSE AND KEYBOARD":"Mouse e teclado",
@@ -92,6 +93,7 @@ def apply(root):
     h = root / "src/common/translations.h"
     m = root / "native/main.cpp"
     menu = root / "src/common/menu.cpp"
+    touch = root / "native/touch.cpp"
     s = c.read_text()
     s = replace(s, "#include <algorithm>", "#include <algorithm>\n#include <atomic>\n#include <SDL3/SDL.h>")
     # Keep upstream dictionaries intact. Portuguese is an independent host UI table.
@@ -100,8 +102,8 @@ def apply(root):
         entries += '    {"' + en + '", u"' + pt + '"},\n'
     entries += "};\n"
     start = s.index("// the language the game booted in,")
-    end = s.index("// null where the entry", start)
-    s = s[:start] + entries + LOCALE + s[end:]
+    # Retain the original game-language lookup; only the settings interface uses the phone locale.
+    s = s[:start] + entries + LOCALE + s[start:]
     s = replace(s, "const char16_t* Translation(std::string_view english) {",
         """const char16_t* Translation(std::string_view english, int language) {
     if (language == 5) {
@@ -113,15 +115,30 @@ def apply(root):
     s = replace(s, "size_t at, size_t& end) {", "size_t at, size_t& end, int language) {")
     s = replace(s, "Translation(text.substr(at, end - at))", "Translation(text.substr(at, end - at), language)")
     s = replace(s, "std::string app::Ui(std::string_view text, bool caps) {\n    if (Language() < 0) return std::string(text);",
-        REFRESH + "\nstd::string app::Ui(std::string_view text, bool caps) {\n    const int language = g_ui_language.load(std::memory_order_relaxed);\n    if (language < 0) return std::string(text);")
+        REFRESH + "\nstatic std::string LocalizedUi(std::string_view text, bool caps, int language) {\n    if (language < 0) return std::string(text);")
     s = replace(s, "std::string key = std::string(text) +", "std::string key = std::to_string(language) + ':' + std::string(text) +")
     s = replace(s, "PhraseAt(text, i, end)", "PhraseAt(text, i, end, language)")
-    hs = replace(h.read_text(), "namespace app {", "namespace app {\n\n// Called on the SDL event thread at startup and after locale changes.\nvoid InitSystemUiLanguage();")
+    s += """
+// Game-owned and game-integrated text retains the original language.
+std::string app::Ui(std::string_view text, bool caps) {
+    return LocalizedUi(text, caps, Language());
+}
+// Only the independent settings panel/editor follows the Android locale.
+std::string app::SettingsUi(std::string_view text, bool caps) {
+    return LocalizedUi(text, caps, g_ui_language.load(std::memory_order_relaxed));
+}
+"""
+    hs = replace(h.read_text(), "namespace app {", "namespace app {\n\n// Called on the SDL event thread at startup and after locale changes.\nvoid InitSystemUiLanguage();\nstd::string SettingsUi(std::string_view text, bool caps = true);")
     ms = replace(m.read_text(), '#include "common/aspect.h"', '#include "common/aspect.h"\n#include "common/translations.h"')
     ms = replace(ms, "void InitUi() {", "void InitUi() {\n    app::InitSystemUiLanguage();")
     ms = replace(ms, "case SDL_EVENT_LOW_MEMORY:", "case SDL_EVENT_LOCALE_CHANGED:\n            app::InitSystemUiLanguage();\n            break;\n        case SDL_EVENT_LOW_MEMORY:")
     menus = replace(menu.read_text(), '{Kind::Value, kLanguage, "LANGUAGE"},', '{Kind::Value, kLanguage, "GAME LANGUAGE"},')
-    for path, data in [(c,s), (h,hs), (m,ms), (menu,menus)]:
+    menus = re.sub(r"\bUi\(", "SettingsUi(", menus)
+    ts = touch.read_text()
+    ts = replace(ts, "app::Ui(label).c_str()", "app::SettingsUi(label).c_str()")
+    ts = replace(ts, 'app::Ui("DRAG TO MOVE, PINCH OR - + TO RESIZE").c_str()',
+                 'app::SettingsUi("DRAG TO MOVE, PINCH OR - + TO RESIZE").c_str()')
+    for path, data in [(c,s), (h,hs), (m,ms), (menu,menus), (touch,ts)]:
         path.write_text(data)
 
 if __name__ == "__main__":
