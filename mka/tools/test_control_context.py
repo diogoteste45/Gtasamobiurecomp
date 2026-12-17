@@ -1,15 +1,48 @@
 #!/usr/bin/env python3
 """Regression test of the native touch context policy; no game data required."""
 import os
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from patch_combat_hud import CONTEXT_HEADER
+from patch_combat_hud import CONTEXT_HEADER, LAYOUT, CONTROL
+from patch_android_locale import LOCALE, PT
 
 
 class ContextPolicyTest(unittest.TestCase):
+    def test_shoulder_locations(self):
+        places = re.findall(r"\{\s*([\d.]+)f,\s*([\d.]+)f,\s*([\d.]+)f", LAYOUT)
+        rb, lb, lt, rt = [tuple(map(float, p)) for p in places[4:8]]
+        self.assertLess(lb[0], 0.5)
+        self.assertLess(lt[0], 0.5)
+        self.assertGreater(rb[0], 0.5)
+        self.assertGreater(rt[0], 0.5)
+        self.assertLess(lb[1], lt[1])
+        self.assertLess(rb[1], rt[1])
+        self.assertIn('{"RB","LB","LT","RT"}', CONTROL)
+
+    def test_phone_locale(self):
+        self.assertEqual(PT["SETTINGS"], "Configurações")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            code = '#include <atomic>\n#include <string_view>\n' + LOCALE + r'''
+#include <cassert>
+int main() {
+    assert(LocaleIndex("pt") == 5);
+    assert(LocaleIndex("es") == 3);
+    assert(LocaleIndex("en") == -1);
+    assert(LocaleIndex("ja") == -2);
+}
+'''
+            (root / "test.cpp").write_text(code)
+            exe = root / "locale_test"
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17",
+                            "-Wall", "-Wextra", "-Werror", str(root / "test.cpp"),
+                            "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_profile_selection(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
